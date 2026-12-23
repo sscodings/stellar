@@ -1,0 +1,31 @@
+{
+  "network": "testnet",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "explorerBase": "https://stellar.expert/explorer/testnet",
+  "deployedAt": "2026-12-23T13:06:01Z",
+  "admin": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH",
+  "assets": {
+    "XLM": {
+      "symbol": "XLM",
+      "sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "decimals": 14,
+      "maxAgeS": 900,
+      "bandOkBps": 100,
+      "bandWarnBps": 300,
+      "minAgree": 2,
+      "sources": [
+        { "index": 0, "name": "Reflector", "kind": 0, "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63", "key": "XLM", "label": "CEX/DEX SEP-40" },
+        { "index": 1, "name": "RedStone", "kind": 1, "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3", "key": "XLM", "label": "Multi-feed (8dp, ms)" },
+        { "index": 2, "name": "ChaosFeed", "kind": 0, "contract": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO", "key": "XLM", "label": "Demo stand-in" }
+      ]
+    }
+  },
+  "contracts": {
+    "bulwarkOracle": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
+    "chaosFeed": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+    "reflector": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+    "redstoneMulti": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3"
+  },
+  "redDemoAsset": "REDTEST"
+}

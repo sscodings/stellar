@@ -65,3 +65,70 @@ Measured at `2026-12-23T13:00:32Z` (unix `1798030832`):
 5. **RedStone `U256` & `Symbol` -> `String` conversion:** `bulwark_oracle` converts `Symbol` (e.g. `Symbol("XLM")`) into `soroban_sdk::String` internally when calling `read_price_data(Vec<String>)`, because `SourceCfg.key` is `Symbol`.
 6. **`node` path in WSL non-interactive shells:** Node v24.10.0 is managed by nvm at `~/.nvm/versions/node/v24.10.0/bin/node`. Scripts and README commands note this clearly.
 7. **System clock / testnet date:** Live testnet ledger and WSL clock are both in `2026-12-23` (consistent).
+
+## What Was Built
+
+- **`contracts/contracts/bulwark_oracle/`** (13,539 bytes optimized WASM, hash `9b91cd30d19632c8f6a40bf21db5d453f0b4959dd83d5ead40c8fbd3ecc46e3f`):
+  - SEP-40 interface: `lastprice(asset) -> Option<PriceData>`, `decimals() -> 14`, `resolution() -> 300`. Strictly read-only on price reads.
+  - Diagnostics: `tier(asset) -> u32` (`0` GREEN, `1` AMBER, `2` RED), `quotes(asset) -> Vec<QuoteInfo>`, `get_asset(asset)`.
+  - Admin config: `__constructor(admin)`, `admin()`, `set_admin(admin, new_admin)`, `set_asset(admin, asset, cfg)` with validation (`sources` 1..16, `1 <= min_agree <= sources.len()`, `max_age_s >= 1`, `band_ok_bps <= band_warn_bps <= 10_000`, `kind` 0 or 1).
+  - Supports both `Asset::Stellar(<token>)` (how Blend calls it) and `Asset::Other(<Symbol>)`.
+  - Uses `env.try_invoke_contract` with zero external oracle crate dependencies; exact 256-bit `mul_u128` bps comparison (zero overflow risk); `Symbol -> String` conversion via canonical XDR bytes for RedStone feed IDs; `U256::to_u128` + checked `i128` scaling.
+- **`contracts/contracts/chaos_feed/`** (4,384 bytes optimized WASM, hash `f5899f0d940180b3a34b804325313941ed8dfc0718036896c5ca19f872168d18`):
+  - DEMO ONLY SEP-40-shaped controllable feed (`set_price`, `set_price_at`, `clear`, `lastprice`, `decimals`, `resolution`).
+- **`scripts/deploy.sh`** & **`deployments/testnet.json`**: idempotent deploy and configuration script plus public testnet contract registry.
+- **`keeper/`**: `lib.mjs` (shared RPC simulation + runtime signing via `stellar keys show alice` or `ALICE_SECRET`), `readBulwark.mjs`, `chaos.mjs`, and localhost-only `server.mjs` (`127.0.0.1:8787`, strict CORS allowlist).
+- **`app/`**: Vite + React + TypeScript dashboard polling every 5 s via Soroban RPC simulation, horizontal SVG price-band visual with overflow outlier rails, sources table, `REDTEST` 1-source RED demo tab, attack panel calling `keeper/server.mjs`, in-memory 30-reading tier history strip, loading/error/unconfigured states, responsive layout.
+- **`README.md`**: setup, build/test, deploy, CLI, and dashboard instructions including `NODE_OPTIONS` and `PATH`.
+
+## Test Results
+
+`cd contracts && cargo test`:
+- `bulwark_oracle`: **11 passed; 0 failed** (0.91 s) — GREEN 3-source, YieldBlox `[107, 1.06, 1.05]` outlier attack, mirror `-45%` drop, single fresh / unconfigured RED, stale & future timestamp rejection, 2-source 10% disagreement RED, trapping source safety, RedStone 8dp `U256` + ms `package_timestamp` (vs `write_timestamp`) + overflow safety, even median + config validation + admin auth, 1–3% spread AMBER, and 60-case property-style invariant test.
+- `chaos_feed`: **1 passed; 0 failed** (0.01 s).
+- `stellar contract build`: **succeeded** (`bulwark_oracle.wasm` 13.5 KB, `chaos_feed.wasm` 4.3 KB).
+- `cd app && npm run build`: **succeeded** (`tsc --noEmit && vite build`, 2.73 s).
+- Secret scan: **0 Stellar secret keys** found in repo.
+
+## Deployed Testnet Addresses (`deployments/testnet.json`)
+
+- **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)
+- **Admin (`alice`):** `GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH`
+- **`bulwark_oracle`:** `CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4`
+- **`chaos_feed` (DEMO ONLY):** `CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO`
+- **Reflector external:** `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`
+- **RedStone multi-feed:** `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`
+- **Native XLM SAC:** `CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC`
+- **XLM config:** `max_age_s = 900`, `band_ok_bps = 100` (1%), `band_warn_bps = 300` (3%), `min_agree = 2`.
+- **RED demo asset:** `Asset::Other("REDTEST")` (Reflector `XLM` + unset ChaosFeed `REDTEST`, `min_agree = 2`) → live `tier = 2 (RED)`, `lastprice = None`.
+
+### Live Testnet Verification Transactions
+
+| Scenario | State / Price | Tx Hash |
+| --- | --- | --- |
+| Initial `spike 100` (RedStone stale at 3,283 s) | **RED** / `None` (2 disagreeing fresh sources failed closed) | `d21e74ab9f7bd5347778c5af8af3182190016cb1dc66ea4cfc39004a1ad1eb8c` |
+| Reset after initial spike | **GREEN** / `$0.114126` | `f3602a2c632db16f99530a23503adb17399364777fdf787cef4dc9662cabda5f` |
+| `POST /chaos/drop` (`-45%`, all 3 fresh) | **AMBER** / `$0.114299` (ChaosFeed `-45.08%` outlier) | `984bb60bf8a527f2b9c9266e17dd0529bcaa57f84efa90cb7a4bf96d7a656c65` |
+| `POST /chaos/stale` (age 3,604 s, all 3 fresh) | **GREEN** / `$0.114299` (ChaosFeed marked `stale`) | `6c2725ef26a5e5bf0fc7c20b527cfd82f2f73fe60885dfe9ce7d242646cb9fb4` |
+| `POST /chaos/reset` | **GREEN** / `$0.114126` (all 3 `used`) | `2e60a23dc2cec0e6ecf4db8e69729a18f93e1b40daf8385f96db11524f5503b8` |
+| `spike 100` (all 3 fresh — YieldBlox replay) | **AMBER** / `$0.114299` (ChaosFeed `+9,884.86%` outlier) | `c174c643aca31a211134fa34046894ead760dcca9a465e36f7ccb20df3f8c258` |
+| Final `reset` | **GREEN** / `$0.114126` (all 3 `used`) | `9f0e9df1257a8abe1a9c214e1e0c55d3bc703e91eff19d04788d10a9f7336af7` |
+
+## Known Limitations
+
+- **RedStone testnet cadence:** Testnet pushes arrive in bursts with multi-minute quiet gaps (observed ~49 min gap before a fresh burst resumed). During gaps > 900 s, RedStone is correctly flagged `stale`.
+- **Two-source tie-breaking:** With only 2 fresh sources disagreeing beyond `band_warn_bps`, no oracle can determine which is honest, so Bulwark correctly fails closed to **RED** (`None`). Adding Pyth and Chainlink in Step 2 increases quorum resilience.
+- **No automated browser screenshots captured:** The browser subagent could not attach because Chrome remote debugging (`DevToolsActivePort`) is not enabled on the host Windows Chrome instance. Vite (`http://127.0.0.1:5173/` -> HTTP 200) and `keeper/server.mjs` (`http://127.0.0.1:8787` health, strict CORS, and `POST /chaos/*`) were verified directly.
+- **`read_optional_decimals` overhead on RedStone multi-feed:** Currently attempts `decimals() -> u64` then `decimals() -> u32` via `try_invoke_contract` before defaulting to 8. Verified to work cleanly on live testnet, though skipping `decimals()` for known multi-feed adapters (or adding a per-source `decimals` override in `SourceCfg`) would save two failed sub-calls per Blend read.
+- **Admin key centralization:** `set_asset` / `set_admin` are controlled by a single `alice` address for Step 1; multisig/timelock is out of scope for now.
+- **Persistent storage TTL:** Asset configs live in Soroban persistent storage without an automated TTL bump helper yet.
+- **Vite bundle chunk warning:** `@stellar/stellar-sdk` yields a single ~840 kB minified JS chunk (cosmetic only; works smoothly).
+
+## Open Questions
+
+1. **RedStone `decimals` config vs probing:** Should Step 2 add an explicit optional `decimals: u32` (or `kind = 2` for RedStone per-feed vs `kind = 1` for multi-feed) to avoid the two failed `try_invoke_contract("decimals")` probes per read on Soroban mainnet gas budgets?
+2. **Testnet `max_age_s` for RedStone:** Should `max_age_s` stay strict at `900` s (production-honest, occasional stale RedStone on testnet) or should a separate demo asset use a looser window? (Left strict at `900` s for XLM.)
+3. **Visual QA screenshot check:** Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) if automated browser screenshots at 1280 px and 400 px are desired, or inspect manually at `http://127.0.0.1:5173/`.
+4. **Blend v2 `max_positions` / gas budget:** Once Step 2 wires `bulwark_oracle` into a real Blend v2 pool, measure the exact Soroban CPU/footprint cost of 3–4 upstream oracle sub-calls inside a full Blend `submit()` / liquidation call.
+5. **Step 2 source expansion:** Confirm mainnet/testnet contract IDs and interfaces for Chainlink and Pyth before adding adapters.
+

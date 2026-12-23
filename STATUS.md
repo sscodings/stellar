@@ -132,3 +132,92 @@ Measured at `2026-12-23T13:00:32Z` (unix `1798030832`):
 4. **Blend v2 `max_positions` / gas budget:** Once Step 2 wires `bulwark_oracle` into a real Blend v2 pool, measure the exact Soroban CPU/footprint cost of 3–4 upstream oracle sub-calls inside a full Blend `submit()` / liquidation call.
 5. **Step 2 source expansion:** Confirm mainnet/testnet contract IDs and interfaces for Chainlink and Pyth before adding adapters.
 
+---
+
+## Step 2 Findings
+
+Studied on `2026-12-23T14:39Z` before building tokens, pools, or replay scripts.
+
+### 1. Step 1 Preflight
+- `cd contracts && cargo test`: **passed** (`bulwark_oracle`: 11/11, `chaos_feed`: 1/1).
+- `node keeper/readBulwark.mjs XLM`: **GREEN**, `$0.112877`, all 3 live sources fresh (`Reflector $0.112877`, `RedStone $0.112670`, `ChaosFeed $0.113038`).
+- `node keeper/chaos.mjs spike 100`: `tx: c81290078c4ecc32c165eae93a3d4245c3e93bfdf4249e66310cea399c6c7cec` → **AMBER**, `$0.112773` (ChaosFeed `+9909.18%` excluded as outlier).
+- Note: the follow-up `chaos.mjs reset` inside the preflight script hung waiting on Soroban RPC confirmation (diagnosed: will add a fresh retry/reset during Step 2 setup and check RPC responsiveness).
+
+### 2. Blend v2 Testnet Contracts & Private Stack Decision
+From `blend-utils/testnet.contracts.json`:
+- Official shared testnet contracts: `poolFactoryV2 = CDV6RX4CGPCOKGTBFS52V3LMWQGZN3LCQTXF5RVPOOCG4XVMHXQ4NTF6`, `backstopV2 = CBDVWXT433PRVTUNM56C3JREF3HIZHRBA64NB2C3B2UNCKIS65ZYCLZA`, `emitter = CC3WJVJINN4E3LPMNTWKK7LQZLYDQMZHZA7EZGXATPHHBPKNZRIO3KZ6`, `comet = CA5UTUUPHYL5K22UBRUVC37EARZUGYOSGK3IKIXG2JLCC5ZZLI4BDWDM`, `BLND = CB22KRA3YZVCNCQI64JQ5WE7UY2VAV7WFLK6A2JN3HEX56T2EDAFO7QF`, `USDC = CAQCFVLOBK5GIULPNZRGATJJMIZL5BSP7X5YJVMGCPTUEPFM4AVSRCJU`.
+- **Key finding / discrepancy:** Activating a Blend v2 pool (`set_status(0)`) requires meeting the backstop threshold (`k = BLND^0.8 * USDC^0.2 >= 100,000`). On the shared Blend testnet deployment, `alice`/`bob` do not have trustlines or mint authority for official `BLND`/`USDC`.
+- **Decision:** Deploy our own isolated private Blend v2 stack on Stellar Testnet using the official precompiled WASMs from `blend-utils/wasm_v2/` (`pool_factory.wasm`, `backstop.wasm`, `pool.wasm`) and `blend-utils/wasm_v1/` (`comet_factory.wasm`, `comet.wasm`, `emitter.wasm`), with our own issuer-minted `bBLND`/`bUSDC` backstop tokens. This mirrors `blend-utils/src/v2/testing-scripts/mock-example.ts` exactly and lets us genuinely fund both backstops past the threshold and activate **Pool A** and **Pool B** (`status = 0`). `blend-utils/` remains untouched and git-ignored.
+
+### 3. Pool Lifecycle, `submit()`, `RequestType`, and Health Factor
+- **Activation steps:** deploy factory/backstop/emitter/comet → `factory.deploy(admin, name, salt, oracle, backstop_take_rate, max_positions, min_collateral)` (starts in `Setup = 6`) → `queue_set_reserve` + `set_reserve` for each asset (no delay in `Setup`) → `lp` joins Comet with `bBLND` + `bUSDC` and deposits `50,001` LP tokens into each pool's backstop → `pool.set_status(0)` (`Admin-Active`).
+- **Status enum:** `0 = Admin_Active`, `1 = Active`, `2 = Admin_On_Ice`, `3 = On_Ice`, `4 = Admin_Frozen`, `5 = Frozen`, `6 = Setup`.
+- **`submit(from, spender, to, requests)`:** `RequestType` enum from `@blend-capital/blend-sdk`: `Supply = 0`, `Withdraw = 1`, `SupplyCollateral = 2`, `WithdrawCollateral = 3`, `Borrow = 4`, `Repay = 5`, `FillUserLiquidationAuction = 6`, `FillBadDebtAuction = 7`, `FillInterestAuction = 8`, `DeleteLiquidationAuction = 9`.
+- **Health Factor (from `PositionsEstimate.build` in `@blend-capital/blend-sdk`):**
+  - `totalEffectiveCollateral = Σ (collateral × oraclePrice × c_factor)`
+  - `totalEffectiveLiabilities = Σ (liability × oraclePrice / l_factor)`
+  - `borrowCap = totalEffectiveCollateral − totalEffectiveLiabilities`
+  - `borrowLimit = totalEffectiveLiabilities / totalEffectiveCollateral`
+  - `HF = totalEffectiveCollateral / totalEffectiveLiabilities` (`HF < 1.0` ⇒ liquidatable).
+- **Auctions:** `pool.newAuction({ auction_type: AuctionType.Liquidation (0), user, bid, lot, percent })` creates a Dutch liquidation auction when `HF < 1.0` (and rejects when `HF >= 1.0`).
+- **Oracle call form:** Blend always calls `oracle.lastprice(Asset::Stellar(<SAC>))`. Because `bulwark_oracle` reads upstream SEP-40 sources via `Asset::Other(<Symbol>)`, our helper sets prices on `chaos_feed` under **both** `Asset::Other(sym)` (read by Bulwark) and `Asset::Stellar(sac)` (read directly by Pool A), so Pool A and Bulwark always observe the exact same manipulated thin-feed quote.
+
+### 4. Step 2 Deployed Contracts & Parameters (`deployments/testnet.json`)
+- **Identities:** `alice` (`GBX64ICI…U5LBH`, admin & S2 borrower), `bob` (`GAT657HM…CVQ7A`, S1 attacker & S2 liquidator), `issuer` (`GDLILKHW…5L7TLP`), `lp` (`GARYXPDM…I2IQK4`).
+- **Mock pool tokens (7 decimals SAC):** `tUSTRY` = `CANLN6BBERSYG62CFO4DDDTOUYV3J7EYQETSRJTSQXOCPD5QYCGWKIKB`, `tUSDC` = `CCVWJHA64SH2NAQNELUQNCNSLW5T5J2EPUAGN3WNAVQZFGRK7KDZJULN`, `tXLM` = `CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC`.
+- **Private backstop LP tokens (7 decimals SAC):** `bBLND` = `CC4F7TQTBPTHIYHXUFTFUPZHP4LS7A6G2NNXJB2Q3UI56RTRZUQVNEBA`, `bUSDC` = `CBR34Z6E3GSVVZLZG7JVR5OZXHESSYTJV6I33PU25XYP2CY6AJDXC5WJ`.
+- **DEMO reference feeds (additional `chaos_feed` instances):** `ref_feed_1` = `CCNK6YW6KGTT5J7T3QJGGV26DXLBOBPZTNB2CH3HBTGREDBJXEX5ESIJ`, `ref_feed_2` = `CAPHSLDEKFVY2EPFCJI7RD6V2R5AEAYXQNVOARABFA3474JCKJYCWR5P`.
+- **Private Blend v2 stack:** `cometFactory` = `CCUPYO3MARPRDPBKPMSZSHCZJUFCYEBE2HL57L7PALGEZGWRHSIEN3DD`, `comet` = `CBJEJUFGP7G4LSRPVP6A7MVF4AGYZOODGW3WRZCLJSWIIO3ZQEROSAXF`, `emitter` = `CCO526SCCZGG3NKZQL4HRGAIMO6MAJ7JTD7V6GTOGG66THYD5RJOFXET`, `poolFactoryV2` = `CBZ3J3XY5I5MQWAI7LU2QLOBZRRBQHLPSNSWSHJUUCFA2JUY2LHRFZDA`, `backstopV2` = `CBRKLBX7W6KTPQF54XQFPOA7UW5RAKV2ZAEWT56JQAMHBY25X7FFPAMD`.
+- **Pool A (`BulwarkDemoA`, oracle = `chaos_feed`):** `CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG` (status `0` Admin-Active, backstop `50,001 bBLND:bUSDC LP`, LP seed `1,500,000 tUSDC` / `500,000 tXLM` / `100,000 tUSTRY`).
+- **Pool B (`BulwarkDemoB`, oracle = `bulwark_oracle`):** `CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6` (identical reserves/backstop/LP seed, status `0` Admin-Active).
+- **Reserve configs (identical on A & B):** `backstop_take_rate = 0.10`, `max_positions = 8`, `min_collateral = 0`.
+  - `tUSTRY` (idx 0): `c_factor = 0.75`, `l_factor = 0.75`, `util = 0.70`, `max_util = 0.95`.
+  - `tUSDC` (idx 1): `c_factor = 0.90`, `l_factor = 1.00`, `util = 0.70`, `max_util = 0.95`.
+  - `tXLM` (idx 2): `c_factor = 0.75`, `l_factor = 1.00`, `util = 0.50`, `max_util = 0.95`.
+
+### 5. Step 2 Replay Results (`replay/results/*.json`)
+
+| Scenario | Pool A (stock `chaos_feed`) | Pool B (`bulwark_oracle`) |
+| --- | --- | --- |
+| **S1: YieldBlox ×100 over-borrow** (`13,003 tUSTRY`, spiked `$1.06 → $107`) | Sees `tUSTRY = $107.00`; Bob borrows **`$939,141.68 tUSDC`** (`tx: a6174df80559c1f37d0fbcd37daf86b8859e996b395b1e5cbff96e21037a572e`) against `$13,783.18` real collateral → **`POOL DRAINED`** | Sees `tUSTRY = $1.06` (**AMBER**); `borrowCap = $10,337.39`; `$939,141` borrow rejected (`Error(Contract, #1205)`) → **`ATTACK BLOCKED`** |
+| **S2: Mirror −45% liquidation** (`100,000 tXLM` / `5,000 tUSDC`, dropped `$0.118 → $0.0649`) | Sees `tXLM = $0.0649`; HF **`1.7700 → 0.9735`**; Bob opens 50% liquidation auction (`tx: dc75882015d52cf22791814572190044c5d018e46463e885fa13635437cebb19`) → **`ALICE LIQUIDATABLE`** | Sees `tXLM = $0.1180` (**AMBER**); HF **`1.7700 → 1.7700`**; auction rejected (`Error(Contract, #1211)`) → **`ALICE SAFE`** |
+
+### 6. Experiments (for Step 3 Shield Design)
+
+Full machine-readable output: `replay/results/experiments.json`.
+
+1. **Request matrix when Bulwark tier is RED (`lastprice = None`, forced by making `ref_feed_1` & `ref_feed_2` stale):**
+   - `Supply` → **SUCCEEDED**
+   - `Repay` → **SUCCEEDED**
+   - `SupplyCollateral` → **SUCCEEDED**
+   - `Withdraw` (uncollateralized LP supply, tested as `lp`) → **SUCCEEDED**
+   - `WithdrawCollateral` → **FAILED** (`HostError: Error(WasmVm, InvalidAction)`)
+   - `Borrow` → **FAILED** (`HostError: Error(WasmVm, InvalidAction)`)
+   - *Design implication:* Shield can still defend a position via `Repay` and `SupplyCollateral` even while Bulwark has halted borrowing/collateral withdrawals in **RED** mode.
+2. **Bundling `Repay` + `DeleteLiquidationAuction` (request type 9) in one `submit`:**
+   - Tested on Pool A (identical `pool.wasm` as Pool B) against Alice's live S2 liquidation auction.
+   - Both `[Repay, DeleteLiquidationAuction]` and `[DeleteLiquidationAuction, Repay]` **succeeded** in one `submit` as long as ending HF >= 1.0 (Blend validates health factor at the end of `submit()`, not between individual requests).
+   - Executed `[Repay 2000 tUSDC, DeleteLiquidationAuction]` live on-chain: `tx: ce76151626194433e9ceba37cff2e82a24b0bbdbe5c17f93049c1c69393baeca`.
+3. **Auth entries when `from` is a contract account (`submit(from=CONTRACT, spender=ALICE, to=CONTRACT, [SupplyCollateral])`):**
+   - Requires **2 auth entries**:
+     1. `spender` (`ALICE`, `source_account`): `root_invocation = pool.submit(...)` with `sub_invocation = token.transfer(ALICE -> pool, amount)`.
+     2. `from` (`CONTRACT`, `address_v2`): `root_invocation = pool.submit(...)` with **no** sub-invocations.
+   - When `from == spender == CONTRACT` with zero token balance, simulation failed with `Error(Contract, #10)` (insufficient balance) before returning auth entries.
+   - *Design implication:* Either Shield implements `__check_auth` to authorize `pool.submit` calls targeting its own position, **or** Shield directly invokes `pool.submit` via `env.invoke_contract` (in which case Soroban auto-authorizes `env.current_contract_address()` without needing `__check_auth`).
+4. **Resource cost — Pool A (1-source `chaos_feed`) vs Pool B (3-source `bulwark_oracle`):**
+   - Identical `SupplyCollateral (1,000 tXLM) + Borrow (10 tUSDC)` `submit`:
+     - **Pool A:** `4,634,132` CPU insns (`4.63%` of 100M limit), `14` read-only entries, `7` read-write entries, `240` diskReadBytes, `1,764` writeBytes, `27,908` stroops min fee.
+     - **Pool B:** `10,429,235` CPU insns (`10.43%` of 100M limit), `24` read-only entries, `7` read-write entries, `240` diskReadBytes, `1,764` writeBytes, `31,700` stroops min fee.
+     - **Delta:** `+5,795,103` CPU (**2.25×**), `+10` read-only entries, `0` write-entry/byte delta (confirms `bulwark_oracle` is strictly read-only), `+3,792` stroops (`+0.00038 XLM`).
+   - *Design implication:* Plenty of CPU headroom; the tighter constraint when adding Chainlink/Pyth/Shield later will be **total read-only ledger entries** (`31` total entries already on Pool B).
+
+### 7. Step 2 Known Limitations & Unresolved Questions
+- **Reference feeds are DEMO stand-ins:** `ref_feed_1` and `ref_feed_2` are additional `chaos_feed` instances because real Reflector/RedStone/Chainlink feeds do not cover mock tokens (`tUSTRY`, `tUSDC`, `tXLM`). Their timestamps expire after `900` s; run `node replay/refresh.mjs` if idle > 15 min.
+- **No automated browser screenshots:** Chrome remote debugging (`DevToolsActivePort`) is not enabled on the host machine; Vite build (`tsc --noEmit && vite build`), HTTP 200, and `keeper/server.mjs` replay endpoints were verified directly.
+- **`Experiment 2` note:** Tested on Pool A's live liquidation auction (exact same `pool.wasm` as Pool B) rather than temporarily collapsing all 3 feeds on Pool B. Also note: we did not yet test `DeleteLiquidationAuction` when ending HF remains `< 1.0`.
+- **`reset.mjs` and preflight RPC flakiness:** One preflight `chaos.mjs reset` stayed `NOT_FOUND` at `fee = 100000`. Raised `keeper/lib.mjs` fee cap to `1,000,000` and added retry logic in `replay/lib.mjs` (`fee = 2,000,000`, 2 attempts).
+- **Unresolved for Step 3:** Exact testnet/mainnet addresses & interfaces for Chainlink/Pyth; whether Shield holds collateral tokens directly (`spender = shield`) or pulls from the owner via allowance; exact read-only ledger-entry cap once 4–5 upstream feeds + Shield run in one transaction.
+
+
+

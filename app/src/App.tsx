@@ -12,6 +12,7 @@ import {
   formatPrice14,
 } from "./oracle";
 import { PriceBand } from "./components/PriceBand";
+import { ExploitReplay } from "./components/ExploitReplay";
 
 const POLL_INTERVAL_MS = 5000;
 const HISTORY_LIMIT = 30;
@@ -40,6 +41,7 @@ function shortId(id: string): string {
 }
 
 export default function App() {
+  const [mainView, setMainView] = useState<"oracle" | "replay">("oracle");
   const [assetKey, setAssetKey] = useState<"XLM" | "REDTEST">("XLM");
   const [snapshot, setSnapshot] = useState<OracleSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -228,24 +230,43 @@ export default function App() {
       </section>
 
       <main className="content">
-        <div className="view-toggle" role="tablist" aria-label="Asset view">
+        <div className="view-toggle" role="tablist" aria-label="Dashboard view">
           <button
             role="tab"
-            aria-selected={assetKey === "XLM"}
-            className={assetKey === "XLM" ? "tab active" : "tab"}
-            onClick={() => setAssetKey("XLM")}
+            aria-selected={mainView === "oracle" && assetKey === "XLM"}
+            className={mainView === "oracle" && assetKey === "XLM" ? "tab active" : "tab"}
+            onClick={() => {
+              setMainView("oracle");
+              setAssetKey("XLM");
+            }}
           >
             XLM · Live 3-source feed
           </button>
           <button
             role="tab"
-            aria-selected={assetKey === "REDTEST"}
-            className={assetKey === "REDTEST" ? "tab active" : "tab"}
-            onClick={() => setAssetKey("REDTEST")}
+            aria-selected={mainView === "oracle" && assetKey === "REDTEST"}
+            className={mainView === "oracle" && assetKey === "REDTEST" ? "tab active" : "tab"}
+            onClick={() => {
+              setMainView("oracle");
+              setAssetKey("REDTEST");
+            }}
           >
             REDTEST · 1-source RED demo
           </button>
+          <button
+            role="tab"
+            aria-selected={mainView === "replay"}
+            className={mainView === "replay" ? "tab active" : "tab"}
+            onClick={() => setMainView("replay")}
+          >
+            Exploit Replay (Pool A vs B)
+          </button>
         </div>
+
+        {mainView === "replay" ? (
+          <ExploitReplay />
+        ) : (
+          <>
 
         {error && (
           <div className="alert-error" role="alert">
@@ -552,12 +573,15 @@ export default function App() {
             </>
           )
         )}
+        </>
+        )}
       </main>
 
       <footer className="footer">
         <p>
-          ChaosFeed is a controllable stand-in used to replay a thin-market
-          attack. Reflector and RedStone are the real testnet oracles.
+          ChaosFeed, ref_feed_1, and ref_feed_2 are controllable DEMO stand-ins
+          used to replay thin-market attacks on mock tokens. Reflector and
+          RedStone are the real testnet oracles for live XLM.
         </p>
       </footer>
     </div>

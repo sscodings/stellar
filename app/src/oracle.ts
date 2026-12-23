@@ -105,6 +105,14 @@ function assetOther(symbol: string) {
   return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Other"), xdr.ScVal.scvSymbol(symbol)]);
 }
 
+export async function simulateViewRaw(
+  contractId: string,
+  method: string,
+  ...args: xdr.ScVal[]
+) {
+  return simulateView(contractId, method, ...args);
+}
+
 async function simulateView(contractId: string, method: string, ...args: xdr.ScVal[]) {
   const acct = new Account(DEPLOYMENT.admin, "0");
   const tx = new TransactionBuilder(acct, {

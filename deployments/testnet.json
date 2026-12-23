@@ -15,9 +15,30 @@
       "bandWarnBps": 300,
       "minAgree": 2,
       "sources": [
-        { "index": 0, "name": "Reflector", "kind": 0, "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63", "key": "XLM", "label": "CEX/DEX SEP-40" },
-        { "index": 1, "name": "RedStone", "kind": 1, "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3", "key": "XLM", "label": "Multi-feed (8dp, ms)" },
-        { "index": 2, "name": "ChaosFeed", "kind": 0, "contract": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO", "key": "XLM", "label": "Demo stand-in" }
+        {
+          "index": 0,
+          "name": "Reflector",
+          "kind": 0,
+          "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+          "key": "XLM",
+          "label": "CEX/DEX SEP-40"
+        },
+        {
+          "index": 1,
+          "name": "RedStone",
+          "kind": 1,
+          "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+          "key": "XLM",
+          "label": "Multi-feed (8dp, ms)"
+        },
+        {
+          "index": 2,
+          "name": "ChaosFeed",
+          "kind": 0,
+          "contract": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+          "key": "XLM",
+          "label": "Demo stand-in"
+        }
       ]
     }
   },
@@ -25,7 +46,141 @@
     "bulwarkOracle": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
     "chaosFeed": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
     "reflector": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
-    "redstoneMulti": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3"
+    "redstoneMulti": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+    "refFeed1": "CCNK6YW6KGTT5J7T3QJGGV26DXLBOBPZTNB2CH3HBTGREDBJXEX5ESIJ",
+    "refFeed2": "CAPHSLDEKFVY2EPFCJI7RD6V2R5AEAYXQNVOARABFA3474JCKJYCWR5P"
   },
-  "redDemoAsset": "REDTEST"
+  "redDemoAsset": "REDTEST",
+  "identities": {
+    "alice": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH",
+    "bob": "GAT657HMHVQM4LP26H2SGBSVQ2REKXYZ7UH7WXG5HOL6CORNJV3CVQ7A",
+    "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+    "lp": "GARYXPDMHJBLOO6XHGEDGZOKMWFFZVD647SPOVB7HJP7P46WHXI2IQK4"
+  },
+  "mockTokens": {
+    "tUSTRY": {
+      "code": "tUSTRY",
+      "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+      "sac": "CANLN6BBERSYG62CFO4DDDTOUYV3J7EYQETSRJTSQXOCPD5QYCGWKIKB",
+      "decimals": 7,
+      "truePriceUsd": 1.06
+    },
+    "tUSDC": {
+      "code": "tUSDC",
+      "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+      "sac": "CCVWJHA64SH2NAQNELUQNCNSLW5T5J2EPUAGN3WNAVQZFGRK7KDZJULN",
+      "decimals": 7,
+      "truePriceUsd": 1
+    },
+    "tXLM": {
+      "code": "tXLM",
+      "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+      "sac": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC",
+      "decimals": 7,
+      "truePriceUsd": 0.118
+    }
+  },
+  "backstopTokens": {
+    "bBLND": {
+      "code": "bBLND",
+      "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+      "sac": "CC4F7TQTBPTHIYHXUFTFUPZHP4LS7A6G2NNXJB2Q3UI56RTRZUQVNEBA",
+      "decimals": 7
+    },
+    "bUSDC": {
+      "code": "bUSDC",
+      "issuer": "GDLILKHWLXT2FNEWB5F2AXRGCKDFAC3U4VRXVG35M3PWEIOIXE5L7TLP",
+      "sac": "CBR34Z6E3GSVVZLZG7JVR5OZXHESSYTJV6I33PU25XYP2CY6AJDXC5WJ",
+      "decimals": 7
+    }
+  },
+  "blend": {
+    "hashes": {
+      "comet": "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36",
+      "cometFactory": "bf7adb09076853eb3aa569278754111d86e161e35e7dc6a984ecde2b9d6700ae",
+      "emitter": "438a5528cff17ede6fe515f095c43c5f15727af17d006971485e52462e7e7b89",
+      "poolFactoryV2": "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
+      "backstopV2": "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
+      "lendingPoolV2": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
+    },
+    "cometFactory": "CCUPYO3MARPRDPBKPMSZSHCZJUFCYEBE2HL57L7PALGEZGWRHSIEN3DD",
+    "comet": "CBJEJUFGP7G4LSRPVP6A7MVF4AGYZOODGW3WRZCLJSWIIO3ZQEROSAXF",
+    "emitter": "CCO526SCCZGG3NKZQL4HRGAIMO6MAJ7JTD7V6GTOGG66THYD5RJOFXET",
+    "poolFactoryV2": "CBZ3J3XY5I5MQWAI7LU2QLOBZRRBQHLPSNSWSHJUUCFA2JUY2LHRFZDA",
+    "backstopV2": "CBRKLBX7W6KTPQF54XQFPOA7UW5RAKV2ZAEWT56JQAMHBY25X7FFPAMD"
+  },
+  "pools": {
+    "A": {
+      "id": "CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG",
+      "name": "BulwarkDemoA",
+      "label": "Stock (single thin feed)",
+      "oracle": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+      "backstopTakeRate": 1000000,
+      "maxPositions": 8,
+      "minCollateral": "0",
+      "status": 0,
+      "reserves": [
+        {
+          "symbol": "tUSTRY",
+          "sac": "CANLN6BBERSYG62CFO4DDDTOUYV3J7EYQETSRJTSQXOCPD5QYCGWKIKB",
+          "index": 0,
+          "c_factor": 7500000,
+          "l_factor": 7500000
+        },
+        {
+          "symbol": "tUSDC",
+          "sac": "CCVWJHA64SH2NAQNELUQNCNSLW5T5J2EPUAGN3WNAVQZFGRK7KDZJULN",
+          "index": 1,
+          "c_factor": 9000000,
+          "l_factor": 10000000
+        },
+        {
+          "symbol": "tXLM",
+          "sac": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC",
+          "index": 2,
+          "c_factor": 7500000,
+          "l_factor": 10000000
+        }
+      ],
+      "backstopFunded": true,
+      "lpSeeded": true,
+      "reservesSet": true
+    },
+    "B": {
+      "id": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+      "name": "BulwarkDemoB",
+      "label": "Protected (Bulwark Oracle)",
+      "oracle": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
+      "backstopTakeRate": 1000000,
+      "maxPositions": 8,
+      "minCollateral": "0",
+      "status": 0,
+      "reserves": [
+        {
+          "symbol": "tUSTRY",
+          "sac": "CANLN6BBERSYG62CFO4DDDTOUYV3J7EYQETSRJTSQXOCPD5QYCGWKIKB",
+          "index": 0,
+          "c_factor": 7500000,
+          "l_factor": 7500000
+        },
+        {
+          "symbol": "tUSDC",
+          "sac": "CCVWJHA64SH2NAQNELUQNCNSLW5T5J2EPUAGN3WNAVQZFGRK7KDZJULN",
+          "index": 1,
+          "c_factor": 9000000,
+          "l_factor": 10000000
+        },
+        {
+          "symbol": "tXLM",
+          "sac": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC",
+          "index": 2,
+          "c_factor": 7500000,
+          "l_factor": 10000000
+        }
+      ],
+      "backstopFunded": true,
+      "lpSeeded": true,
+      "reservesSet": true
+    }
+  }
 }

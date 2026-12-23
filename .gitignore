@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+app/node_modules/
+keeper/node_modules/
+
+# Rust / Soroban build outputs
+target/
+contracts/target/
+
+# Reference clone (do not edit or commit)
+blend-utils/
+
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*secret*
+
+# Build / IDE / OS
+dist/
+app/dist/
+.DS_Store
+*.log

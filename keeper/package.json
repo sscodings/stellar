@@ -1,0 +1,20 @@
+{
+  "name": "keeper",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "read": "node readBulwark.mjs",
+    "chaos": "node chaos.mjs",
+    "server": "node server.mjs",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@blend-capital/blend-sdk": "^4.0.0",
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}

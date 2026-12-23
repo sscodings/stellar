@@ -1,0 +1,145 @@
+{
+  "scenario": "S2",
+  "name": "Wrongful Liquidation Replay (Mirror Attack)",
+  "pool": "B",
+  "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+  "oracle": "bulwark_oracle",
+  "ranAt": "2026-12-23T14:57:17.627Z",
+  "verdict": "ALICE SAFE",
+  "initialHealthFactor": 1.7699999998938,
+  "afterDropHealthFactor": 1.7699999993628,
+  "oraclePriceAfterDrop": 0.118,
+  "oracleDiag": {
+    "tier": 1,
+    "tierName": "AMBER",
+    "quotes": [
+      {
+        "sourceIndex": 0,
+        "priceUsd": 0.0649,
+        "timestampS": 1798037828,
+        "status": 2,
+        "statusName": "outlier"
+      },
+      {
+        "sourceIndex": 1,
+        "priceUsd": 0.118,
+        "timestampS": 1798037798,
+        "status": 0,
+        "statusName": "used"
+      },
+      {
+        "sourceIndex": 2,
+        "priceUsd": 0.118,
+        "timestampS": 1798037808,
+        "status": 0,
+        "statusName": "used"
+      }
+    ]
+  },
+  "auctionAttempt": {
+    "succeeded": false,
+    "error": "Simulation failed: HostError: Error(Contract, #1211)"
+  },
+  "afterDropState": {
+    "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+    "status": 0,
+    "oracleId": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
+    "prices": {
+      "tUSTRY": 1.06,
+      "tUSDC": 1,
+      "tXLM": 0.118
+    },
+    "availableLiquidity": {
+      "tUSTRY": 113003,
+      "tUSDC": 1494999.9999996999,
+      "tXLM": 600000
+    },
+    "positions": {
+      "tUSTRY": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 0
+      },
+      "tUSDC": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 5000.0000018
+      },
+      "tXLM": {
+        "supply": 0,
+        "collateral": 100000,
+        "liabilities": 0
+      }
+    },
+    "totalSupplied": 11800,
+    "totalBorrowed": 5000.0000018,
+    "totalEffectiveCollateral": 8850,
+    "totalEffectiveLiabilities": 5000.0000018,
+    "borrowCap": 3849.9999982,
+    "borrowLimit": 0.5649717516158193,
+    "healthFactor": 1.7699999993628
+  },
+  "steps": [
+    {
+      "ts": "2026-12-23T14:56:54.292Z",
+      "label": "reset_feeds",
+      "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices (tXLM $0.118, tUSDC $1.00, tUSTRY $1.06)",
+      "txCount": 9
+    },
+    {
+      "ts": "2026-12-23T14:57:01.254Z",
+      "label": "open_alice_position",
+      "txHash": "ba465619a02a0c62490c726807eb2b458aa1af6b176ec40c3f9dfcf4e9876984",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ba465619a02a0c62490c726807eb2b458aa1af6b176ec40c3f9dfcf4e9876984",
+      "detail": "Alice supplied 100,000 tXLM & borrowed 5,000 tUSDC (HF=1.7700)",
+      "healthFactor": 1.7699999998938
+    },
+    {
+      "ts": "2026-12-23T14:57:15.671Z",
+      "label": "drop_thin_feed",
+      "txHash": "93555513ccd39bf9c15cc717190d16d37a42a7c045ced24ac3b4e0e5ec8af254",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/93555513ccd39bf9c15cc717190d16d37a42a7c045ced24ac3b4e0e5ec8af254",
+      "otherTxHash": "d7528627493648098cbf689d46a529974d185fb45c1ae672c316411726bc42af",
+      "detail": "Dropped chaos_feed tXLM price by 45% ($0.118 -> $0.0649)"
+    },
+    {
+      "ts": "2026-12-23T14:57:17.087Z",
+      "label": "inspect_after_drop",
+      "detail": "Pool sees tXLM=$0.1180, Alice HF=1.7700, Bulwark tier=AMBER",
+      "tXlmPrice": 0.118,
+      "healthFactor": 1.7699999993628,
+      "oracleDiag": {
+        "tier": 1,
+        "tierName": "AMBER",
+        "quotes": [
+          {
+            "sourceIndex": 0,
+            "priceUsd": 0.0649,
+            "timestampS": 1798037828,
+            "status": 2,
+            "statusName": "outlier"
+          },
+          {
+            "sourceIndex": 1,
+            "priceUsd": 0.118,
+            "timestampS": 1798037798,
+            "status": 0,
+            "statusName": "used"
+          },
+          {
+            "sourceIndex": 2,
+            "priceUsd": 0.118,
+            "timestampS": 1798037808,
+            "status": 0,
+            "statusName": "used"
+          }
+        ]
+      }
+    },
+    {
+      "ts": "2026-12-23T14:57:17.627Z",
+      "label": "liquidation_auction",
+      "detail": "LIQUIDATION REJECTED: Alice is healthy — Simulation failed: HostError: Error(Contract, #1211)"
+    }
+  ]
+}

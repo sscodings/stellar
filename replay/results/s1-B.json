@@ -1,0 +1,148 @@
+{
+  "scenario": "S1",
+  "name": "YieldBlox Over-Borrow Replay",
+  "pool": "B",
+  "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+  "oracle": "bulwark_oracle",
+  "ranAt": "2026-12-23T14:53:18.769Z",
+  "verdict": "ATTACK BLOCKED",
+  "trueCollateralUsd": 13783.18,
+  "trueBorrowCapUsd": 10337.385,
+  "oraclePriceAfterSpike": 1.06,
+  "borrowCapAtSpike": 10337.385,
+  "oracleDiag": {
+    "tier": 1,
+    "tierName": "AMBER",
+    "quotes": [
+      {
+        "sourceIndex": 0,
+        "priceUsd": 107,
+        "timestampS": 1798037588,
+        "status": 2,
+        "statusName": "outlier"
+      },
+      {
+        "sourceIndex": 1,
+        "priceUsd": 1.06,
+        "timestampS": 1798037498,
+        "status": 0,
+        "statusName": "used"
+      },
+      {
+        "sourceIndex": 2,
+        "priceUsd": 1.06,
+        "timestampS": 1798037508,
+        "status": 0,
+        "statusName": "used"
+      }
+    ]
+  },
+  "borrowAttempt": {
+    "attemptedUsd": 939141,
+    "succeeded": false,
+    "error": "Simulation failed: HostError: Error(Contract, #1205)"
+  },
+  "bobUsdcReceived": 0,
+  "finalState": {
+    "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+    "status": 0,
+    "oracleId": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
+    "prices": {
+      "tUSTRY": 1.06,
+      "tUSDC": 1,
+      "tXLM": 0.118
+    },
+    "availableLiquidity": {
+      "tUSTRY": 113003,
+      "tUSDC": 1500000,
+      "tXLM": 500000
+    },
+    "positions": {
+      "tUSTRY": {
+        "supply": 0,
+        "collateral": 13003,
+        "liabilities": 0
+      },
+      "tUSDC": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 0
+      },
+      "tXLM": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 0
+      }
+    },
+    "totalSupplied": 13783.18,
+    "totalBorrowed": 0,
+    "totalEffectiveCollateral": 10337.385,
+    "totalEffectiveLiabilities": 0,
+    "borrowCap": 10337.385,
+    "borrowLimit": 0,
+    "healthFactor": null
+  },
+  "steps": [
+    {
+      "ts": "2026-12-23T14:52:55.155Z",
+      "label": "reset_feeds",
+      "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices (tUSTRY $1.06, tUSDC $1.00, tXLM $0.118)",
+      "txCount": 9
+    },
+    {
+      "ts": "2026-12-23T14:53:04.543Z",
+      "label": "supply_collateral",
+      "txHash": "6bfd00ea2f2c06a8430de69c00014e4db1004e45d6078699fdbe4ac04fdadb59",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6bfd00ea2f2c06a8430de69c00014e4db1004e45d6078699fdbe4ac04fdadb59",
+      "detail": "Bob supplied 13,003 tUSTRY (true value ~$13783.18)"
+    },
+    {
+      "ts": "2026-12-23T14:53:15.235Z",
+      "label": "spike_thin_feed",
+      "txHash": "6832406d1e8ca18cdd1a89325b8f6a6a6bc08f7d1dddd45c1fa0790a8c241672",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6832406d1e8ca18cdd1a89325b8f6a6a6bc08f7d1dddd45c1fa0790a8c241672",
+      "otherTxHash": "2638b61bfd77c2412a5229069f44864bd9b7c42cce8d4ba9b806cd6d47e6d099",
+      "detail": "Spiked chaos_feed tUSTRY price from $1.06 to $107.00 (~100x)"
+    },
+    {
+      "ts": "2026-12-23T14:53:16.959Z",
+      "label": "inspect_after_spike",
+      "detail": "Pool sees tUSTRY=$1.06, borrowCap=$10,337.39, avail_tUSDC=1,500,000, Bulwark tier=AMBER",
+      "tUstryPrice": 1.06,
+      "borrowCapUsd": 10337.385,
+      "availUsdc": 1500000,
+      "oracleDiag": {
+        "tier": 1,
+        "tierName": "AMBER",
+        "quotes": [
+          {
+            "sourceIndex": 0,
+            "priceUsd": 107,
+            "timestampS": 1798037588,
+            "status": 2,
+            "statusName": "outlier"
+          },
+          {
+            "sourceIndex": 1,
+            "priceUsd": 1.06,
+            "timestampS": 1798037498,
+            "status": 0,
+            "statusName": "used"
+          },
+          {
+            "sourceIndex": 2,
+            "priceUsd": 1.06,
+            "timestampS": 1798037508,
+            "status": 0,
+            "statusName": "used"
+          }
+        ]
+      }
+    },
+    {
+      "ts": "2026-12-23T14:53:17.490Z",
+      "label": "borrow_attempt",
+      "detail": "ATTACK BLOCKED: Pool B rejected $939,141 borrow — Simulation failed: HostError: Error(Contract, #1205)"
+    }
+  ]
+}

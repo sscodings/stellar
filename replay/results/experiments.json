@@ -1,0 +1,256 @@
+{
+  "ranAt": "2026-12-23T15:03:17.847Z",
+  "experiment1_redTierMatrix": {
+    "bulwarkTier": 2,
+    "bulwarkLastprice": null,
+    "note": "Ref feeds ref_feed_1 and ref_feed_2 forced stale (age 3600s > 900s), leaving only chaos_feed fresh -> Bulwark tier RED (None).",
+    "results": [
+      {
+        "requestType": "Supply",
+        "caller": "alice",
+        "succeeded": true,
+        "error": null
+      },
+      {
+        "requestType": "Repay",
+        "caller": "alice",
+        "succeeded": true,
+        "error": null
+      },
+      {
+        "requestType": "SupplyCollateral",
+        "caller": "alice",
+        "succeeded": true,
+        "error": null
+      },
+      {
+        "requestType": "WithdrawCollateral",
+        "caller": "alice",
+        "succeeded": false,
+        "error": "HostError: Error(WasmVm, InvalidAction)"
+      },
+      {
+        "requestType": "Borrow",
+        "caller": "alice",
+        "succeeded": false,
+        "error": "HostError: Error(WasmVm, InvalidAction)"
+      },
+      {
+        "requestType": "Withdraw",
+        "caller": "lp",
+        "succeeded": true,
+        "error": null
+      }
+    ]
+  },
+  "experiment2_bundleRepayAndDeleteAuction": {
+    "note": "Tested on Pool A (identical pool.wasm as Pool B) with Alice's live liquidation auction from S2.",
+    "liveCancelTx": "ce76151626194433e9ceba37cff2e82a24b0bbdbe5c17f93049c1c69393baeca",
+    "atTruePrice": {
+      "repayThenDelete": {
+        "succeeded": true,
+        "error": null
+      },
+      "deleteThenRepay": {
+        "succeeded": true,
+        "error": null
+      },
+      "deleteOnly": {
+        "succeeded": true,
+        "error": null
+      }
+    },
+    "atDroppedPriceRestoringHealth": {
+      "repay1500ThenDelete": {
+        "succeeded": true,
+        "error": null
+      },
+      "deleteThenRepay1500": {
+        "succeeded": true,
+        "error": null
+      }
+    },
+    "conclusion": "Both [Repay, DeleteLiquidationAuction] and [DeleteLiquidationAuction, Repay] succeed in one submit as long as the user's ending HF >= 1.0 (Blend validates health factor at the end of submit, not between individual requests). Executed [Repay, DeleteLiquidationAuction] live on Pool A."
+  },
+  "experiment3_contractFromAuth": {
+    "caseA_fromContract_spenderEoa": {
+      "error": null,
+      "authEntries": [
+        {
+          "credentials": "source_account",
+          "root_invocation": {
+            "function": {
+              "contract_fn": {
+                "contract_address": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+                "function_name": "submit",
+                "args": [
+                  {
+                    "address": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO"
+                  },
+                  {
+                    "address": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH"
+                  },
+                  {
+                    "address": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO"
+                  },
+                  {
+                    "vec": [
+                      {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "address"
+                            },
+                            "val": {
+                              "address": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "amount"
+                            },
+                            "val": {
+                              "i128": "100000000"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "request_type"
+                            },
+                            "val": {
+                              "u32": 2
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "sub_invocations": [
+              {
+                "function": {
+                  "contract_fn": {
+                    "contract_address": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC",
+                    "function_name": "transfer",
+                    "args": [
+                      {
+                        "address": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH"
+                      },
+                      {
+                        "address": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6"
+                      },
+                      {
+                        "i128": "100000000"
+                      }
+                    ]
+                  }
+                },
+                "sub_invocations": []
+              }
+            ]
+          }
+        },
+        {
+          "credentials": {
+            "address_v2": {
+              "address": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+              "nonce": "8927347053779385423",
+              "signature_expiration_ledger": 0,
+              "signature": "void"
+            }
+          },
+          "root_invocation": {
+            "function": {
+              "contract_fn": {
+                "contract_address": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+                "function_name": "submit",
+                "args": [
+                  {
+                    "address": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO"
+                  },
+                  {
+                    "address": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH"
+                  },
+                  {
+                    "address": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO"
+                  },
+                  {
+                    "vec": [
+                      {
+                        "map": [
+                          {
+                            "key": {
+                              "symbol": "address"
+                            },
+                            "val": {
+                              "address": "CAJQEFUMUZLLGUMGGD3GDXYZTZNKM7DENGJRVECGWTOGZWPSSPB7ZTJC"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "amount"
+                            },
+                            "val": {
+                              "i128": "100000000"
+                            }
+                          },
+                          {
+                            "key": {
+                              "symbol": "request_type"
+                            },
+                            "val": {
+                              "u32": 2
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            "sub_invocations": []
+          }
+        }
+      ]
+    },
+    "caseB_fromContract_spenderContract": {
+      "error": "HostError: Error(Contract, #10)",
+      "authEntries": []
+    }
+  },
+  "experiment4_resourceCost": {
+    "poolA_stockOracle": {
+      "cpuInsns": 4634132,
+      "diskReadBytes": 240,
+      "writeBytes": 1764,
+      "readOnlyEntries": 14,
+      "readWriteEntries": 7,
+      "minResourceFeeStroops": 27908
+    },
+    "poolB_bulwark3Sources": {
+      "cpuInsns": 10429235,
+      "diskReadBytes": 240,
+      "writeBytes": 1764,
+      "readOnlyEntries": 24,
+      "readWriteEntries": 7,
+      "minResourceFeeStroops": 31700
+    },
+    "delta": {
+      "cpuInsnsDelta": 5795103,
+      "cpuMultiplier": 2.25,
+      "diskReadBytesDelta": 0,
+      "readOnlyEntriesDelta": 10,
+      "minResourceFeeDeltaStroops": 3792
+    },
+    "sorobanMainnetTxLimitsRef": {
+      "maxCpuInsns": 100000000,
+      "maxDiskReadBytes": 200000,
+      "maxWriteBytes": 132096,
+      "maxReadEntries": 40,
+      "maxWriteEntries": 25
+    }
+  }
+}

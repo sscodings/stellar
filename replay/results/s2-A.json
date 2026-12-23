@@ -1,0 +1,97 @@
+{
+  "scenario": "S2",
+  "name": "Wrongful Liquidation Replay (Mirror Attack)",
+  "pool": "A",
+  "poolId": "CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG",
+  "oracle": "chaos_feed",
+  "ranAt": "2026-12-23T14:55:20.003Z",
+  "verdict": "ALICE LIQUIDATABLE",
+  "initialHealthFactor": 1.769999998407,
+  "afterDropHealthFactor": 0.9734999906349301,
+  "oraclePriceAfterDrop": 0.0649,
+  "oracleDiag": null,
+  "auctionAttempt": {
+    "succeeded": true,
+    "txHash": "dc75882015d52cf22791814572190044c5d018e46463e885fa13635437cebb19",
+    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/dc75882015d52cf22791814572190044c5d018e46463e885fa13635437cebb19",
+    "block": 6402813
+  },
+  "afterDropState": {
+    "poolId": "CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG",
+    "status": 0,
+    "oracleId": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+    "prices": {
+      "tUSTRY": 1.06,
+      "tUSDC": 1,
+      "tXLM": 0.0649
+    },
+    "availableLiquidity": {
+      "tUSTRY": 113003,
+      "tUSDC": 555858.3061860999,
+      "tXLM": 600000
+    },
+    "positions": {
+      "tUSTRY": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 0
+      },
+      "tUSDC": {
+        "supply": 0,
+        "collateral": 0,
+        "liabilities": 5000.0000481
+      },
+      "tXLM": {
+        "supply": 0,
+        "collateral": 100000,
+        "liabilities": 0
+      }
+    },
+    "totalSupplied": 6490,
+    "totalBorrowed": 5000.0000481,
+    "totalEffectiveCollateral": 4867.5,
+    "totalEffectiveLiabilities": 5000.0000481,
+    "borrowCap": -132.50004809999973,
+    "borrowLimit": 1.0272213760862865,
+    "healthFactor": 0.9734999906349301
+  },
+  "steps": [
+    {
+      "ts": "2026-12-23T14:54:54.958Z",
+      "label": "reset_feeds",
+      "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices (tXLM $0.118, tUSDC $1.00, tUSTRY $1.06)",
+      "txCount": 9
+    },
+    {
+      "ts": "2026-12-23T14:55:05.351Z",
+      "label": "open_alice_position",
+      "txHash": "4e5a802681c113d533da18a7656e1307f01c0173fc91493e1a1277a3f7215528",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/4e5a802681c113d533da18a7656e1307f01c0173fc91493e1a1277a3f7215528",
+      "detail": "Alice supplied 100,000 tXLM & borrowed 5,000 tUSDC (HF=1.7700)",
+      "healthFactor": 1.769999998407
+    },
+    {
+      "ts": "2026-12-23T14:55:14.333Z",
+      "label": "drop_thin_feed",
+      "txHash": "56ef18f347db255b5127cea77a08578cd2da66a6f72d09b9a395d6c5d63131e0",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/56ef18f347db255b5127cea77a08578cd2da66a6f72d09b9a395d6c5d63131e0",
+      "otherTxHash": "0322c80d180d19cbd5440ba4bd470a80668994f243810e86bee3a66de04abaf4",
+      "detail": "Dropped chaos_feed tXLM price by 45% ($0.118 -> $0.0649)"
+    },
+    {
+      "ts": "2026-12-23T14:55:15.493Z",
+      "label": "inspect_after_drop",
+      "detail": "Pool sees tXLM=$0.0649, Alice HF=0.9735",
+      "tXlmPrice": 0.0649,
+      "healthFactor": 0.9734999906349301,
+      "oracleDiag": null
+    },
+    {
+      "ts": "2026-12-23T14:55:20.003Z",
+      "label": "liquidation_auction",
+      "txHash": "dc75882015d52cf22791814572190044c5d018e46463e885fa13635437cebb19",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/dc75882015d52cf22791814572190044c5d018e46463e885fa13635437cebb19",
+      "detail": "LIQUIDATION AUCTION CREATED against Alice (50% of position)!"
+    }
+  ]
+}

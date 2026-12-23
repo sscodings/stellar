@@ -1,5 +1,13 @@
 import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { runChaosAction } from "./lib.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
+const RESULTS_DIR = path.join(ROOT_DIR, "replay/results");
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = "127.0.0.1";
@@ -11,6 +19,15 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 
 let busy = false;
+let replayState = {
+  running: false,
+  job: null,
+  pool: null,
+  logLines: [],
+  startedAt: null,
+  finishedAt: null,
+  exitCode: null,
+};
 
 function setCors(req, res) {
   const origin = req.headers.origin;
@@ -49,6 +66,66 @@ function readBody(req) {
   });
 }
 
+function readJsonIfExists(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function startReplayJob(job, pool, scriptPath, args = []) {
+  replayState = {
+    running: true,
+    job,
+    pool,
+    logLines: [`[server] starting ${job}${pool ? ` (Pool ${pool})` : ""}...`],
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    exitCode: null,
+  };
+
+  const child = spawn(process.execPath, [scriptPath, ...args], {
+    cwd: ROOT_DIR,
+    env: {
+      ...process.env,
+      NODE_OPTIONS:
+        process.env.NODE_OPTIONS ||
+        "--dns-result-order=ipv4first --no-network-family-autoselection",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const appendLines = (chunk) => {
+    const text = chunk.toString("utf8");
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trim()) {
+        replayState.logLines.push(line);
+        if (replayState.logLines.length > 200) {
+          replayState.logLines.shift();
+        }
+      }
+    }
+  };
+
+  child.stdout.on("data", appendLines);
+  child.stderr.on("data", appendLines);
+  child.on("close", (code) => {
+    replayState.running = false;
+    replayState.exitCode = code;
+    replayState.finishedAt = new Date().toISOString();
+    replayState.logLines.push(`[server] finished with exit code ${code}`);
+    busy = false;
+  });
+  child.on("error", (err) => {
+    replayState.running = false;
+    replayState.exitCode = -1;
+    replayState.finishedAt = new Date().toISOString();
+    replayState.logLines.push(`[server] spawn error: ${err.message}`);
+    busy = false;
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   setCors(req, res);
 
@@ -61,14 +138,56 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
 
   if (req.method === "GET" && url.pathname === "/health") {
-    sendJson(res, 200, { ok: true, network: "testnet", busy });
+    sendJson(res, 200, { ok: true, network: "testnet", busy, replayRunning: replayState.running });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/replay/status") {
+    sendJson(res, 200, { ok: true, ...replayState });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/replay/results") {
+    sendJson(res, 200, {
+      ok: true,
+      s1A: readJsonIfExists(path.join(RESULTS_DIR, "s1-A.json")),
+      s1B: readJsonIfExists(path.join(RESULTS_DIR, "s1-B.json")),
+      s2A: readJsonIfExists(path.join(RESULTS_DIR, "s2-A.json")),
+      s2B: readJsonIfExists(path.join(RESULTS_DIR, "s2-B.json")),
+      experiments: readJsonIfExists(path.join(RESULTS_DIR, "experiments.json")),
+    });
+    return;
+  }
+
+  // POST /replay/s1?pool=A|B, /replay/s2?pool=A|B, /replay/reset
+  const replayMatch = /^\/replay\/(s1|s2|reset)$/.exec(url.pathname);
+  if (req.method === "POST" && replayMatch) {
+    if (busy || replayState.running) {
+      sendJson(res, 409, { ok: false, error: "Another transaction or replay job is already running." });
+      return;
+    }
+    const job = replayMatch[1];
+    if (job === "reset") {
+      busy = true;
+      startReplayJob("reset", null, path.join(ROOT_DIR, "replay/reset.mjs"));
+      sendJson(res, 202, { ok: true, ...replayState });
+      return;
+    }
+    const pool = (url.searchParams.get("pool") || "").toUpperCase();
+    if (pool !== "A" && pool !== "B") {
+      sendJson(res, 400, { ok: false, error: "Missing or invalid ?pool=A|B query param." });
+      return;
+    }
+    busy = true;
+    startReplayJob(job, pool, path.join(ROOT_DIR, `replay/${job}.mjs`), [pool]);
+    sendJson(res, 202, { ok: true, ...replayState });
     return;
   }
 
   const match = /^\/chaos\/(spike|drop|stale|reset)$/.exec(url.pathname);
   if (req.method === "POST" && match) {
-    if (busy) {
-      sendJson(res, 409, { ok: false, error: "Another transaction is already in flight." });
+    if (busy || replayState.running) {
+      sendJson(res, 409, { ok: false, error: "Another transaction or replay job is already in flight." });
       return;
     }
     const action = match[1];
@@ -99,7 +218,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Bulwark local chaos server listening on http://${HOST}:${PORT}`);
+  console.log(`Bulwark local keeper server listening on http://${HOST}:${PORT}`);
   console.log(`CORS allowed origins: ${[...ALLOWED_ORIGINS].join(", ")}`);
   console.log("Endpoints: GET /health, POST /chaos/{spike|drop|stale|reset}");
+  console.log("           GET /replay/{status|results}, POST /replay/{s1|s2}?pool=A|B, POST /replay/reset");
 });

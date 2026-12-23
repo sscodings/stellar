@@ -158,7 +158,7 @@ export async function readBulwarkAsset(server, deployment, assetScVal) {
 export async function submitContractCall(server, deployment, keypair, contractId, method, ...args) {
   const account = await server.getAccount(keypair.publicKey());
   const tx = new TransactionBuilder(account, {
-    fee: "100000",
+    fee: "1000000",
     networkPassphrase: deployment.networkPassphrase || Networks.TESTNET,
   })
     .addOperation(new Contract(contractId).call(method, ...args))

@@ -13,14 +13,33 @@ import {
 
 const POLL_INTERVAL_MS = 15_000;
 
-function loadTargetShields() {
+async function loadTargetShields(server, dep, bobPub) {
   const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
   if (args.length > 0) return args;
+
+  // Prefer discovering registered Shields directly from ShieldFactory.
+  if (dep.contracts?.shieldFactory) {
+    try {
+      const list = await simulateView(
+        server,
+        bobPub,
+        dep.contracts.shieldFactory,
+        "shields"
+      );
+      if (Array.isArray(list) && list.length > 0) {
+        return list.map(String);
+      }
+    } catch (err) {
+      console.warn(
+        `[autodefend] factory.shields() lookup failed (${err.message}); falling back to shield.json`
+      );
+    }
+  }
 
   const shieldJsonPath = path.join(RESULTS_DIR, "shield.json");
   if (!fs.existsSync(shieldJsonPath)) {
     throw new Error(
-      `No Shield contract IDs passed and ${shieldJsonPath} does not exist.`
+      `No Shield IDs passed, factory returned none, and ${shieldJsonPath} does not exist.`
     );
   }
   const data = JSON.parse(fs.readFileSync(shieldJsonPath, "utf8"));
@@ -61,6 +80,20 @@ async function inspectAndDefend(server, dep, bobKp, shieldId) {
 
   if (reserve7 <= 0n) {
     console.log(`[autodefend] ${shieldId}: skipped (reserve is empty)`);
+    return;
+  }
+
+  // Check rolling 24h cap if exposed by the Shield (Step 4+).
+  let remainingCap7 = null;
+  try {
+    remainingCap7 = BigInt(
+      await simulateView(server, bobPub, shieldId, "remaining_cap")
+    );
+  } catch {
+    remainingCap7 = null;
+  }
+  if (remainingCap7 !== null && remainingCap7 <= 0n) {
+    console.log(`[autodefend] ${shieldId}: skipped (24h spend cap reached)`);
     return;
   }
 
@@ -121,7 +154,8 @@ async function inspectAndDefend(server, dep, bobKp, shieldId) {
   );
 }
 
-async function tick(server, dep, bobKp, shieldIds) {
+async function tick(server, dep, bobKp) {
+  const shieldIds = await loadTargetShields(server, dep, bobKp.publicKey());
   for (const shieldId of shieldIds) {
     try {
       await inspectAndDefend(server, dep, bobKp, shieldId);
@@ -137,14 +171,17 @@ async function main() {
   const dep = loadDeployment();
   const server = getRpc(dep);
   const bobKp = loadKeypair("bob");
-  const shieldIds = loadTargetShields();
+  const initialIds = await loadTargetShields(server, dep, bobKp.publicKey());
 
   console.log(
-    `[autodefend] watching ${shieldIds.length} Shield(s) every ${POLL_INTERVAL_MS / 1000}s as keeper ${bobKp.publicKey()}`
+    `[autodefend] watching ${initialIds.length} Shield(s) every ${POLL_INTERVAL_MS / 1000}s as keeper ${bobKp.publicKey()}`
   );
-  await tick(server, dep, bobKp, shieldIds);
+  await tick(server, dep, bobKp);
+  if (process.argv.includes("--once")) return;
   setInterval(() => {
-    tick(server, dep, bobKp, shieldIds);
+    tick(server, dep, bobKp).catch((err) => {
+      console.error("[autodefend] tick error:", err.message);
+    });
   }, POLL_INTERVAL_MS);
 }
 

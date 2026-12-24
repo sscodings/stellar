@@ -1625,6 +1625,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shield_factory"
+version = "0.1.0"
+dependencies = [
+ "shield_account",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

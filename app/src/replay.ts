@@ -28,6 +28,8 @@ export interface ExtendedDeployment {
     redstoneMulti: string;
     refFeed1?: string;
     refFeed2?: string;
+    shieldFactory?: string;
+    shieldWasmHash?: string;
   };
   pools?: {
     A?: PoolDeployment;
@@ -111,6 +113,7 @@ export interface ShieldResultJson {
   pool: string;
   poolId: string;
   oracle: string;
+  factoryId?: string;
   shieldId: string;
   owner: string;
   keeper: string;
@@ -121,7 +124,30 @@ export interface ShieldResultJson {
   hfInitial: number | null;
   hfBeforeDefend: number | null;
   hfAfterDefend: number | null;
+  dailyCap?: number;
+  spentInWindow?: number;
+  remainingCap?: number;
+  windowResetsAt?: number;
+  reserveAfter?: number;
   steps: ReplayStep[];
+}
+
+export interface FactoryShieldSummary {
+  shieldId: string;
+  owner: string;
+  pool: string;
+  triggerHf: number;
+  targetHf: number;
+  maxRepay: number;
+  tipBps: number;
+  dailyCap: number | null;
+  spentInWindow: number | null;
+  remainingCap: number | null;
+  windowResetsAt: number | null;
+  reserveUsd: number;
+  paused: boolean;
+  healthFactor: number | null;
+  healthError: string | null;
 }
 
 export interface ReplayJobStatus {
@@ -314,6 +340,74 @@ export async function fetchShieldReserveSafety(
   } catch {
     return null;
   }
+}
+
+export async function fetchFactoryShields(): Promise<FactoryShieldSummary[]> {
+  const dep = getExtendedDeployment();
+  const factoryId = dep.contracts.shieldFactory;
+  if (!factoryId) return [];
+  let addrs: string[] = [];
+  try {
+    const raw = await simulateViewRaw(factoryId, "shields");
+    addrs = Array.isArray(raw) ? raw.map(String) : [];
+  } catch {
+    return [];
+  }
+
+  const out: FactoryShieldSummary[] = [];
+  for (const shieldId of addrs) {
+    try {
+      const [cfg, reserveRaw, pausedRaw] = await Promise.all([
+        simulateViewRaw(shieldId, "get_config"),
+        simulateViewRaw(shieldId, "get_reserve"),
+        simulateViewRaw(shieldId, "is_paused"),
+      ]);
+      let healthFactor: number | null = null;
+      let healthError: string | null = null;
+      try {
+        const h = await simulateViewRaw(shieldId, "health");
+        healthFactor = h !== null && h !== undefined ? Number(BigInt(h)) / 1e7 : null;
+      } catch (err) {
+        healthError = err instanceof Error ? err.message : String(err);
+      }
+      let spentInWindow: number | null = null;
+      let remainingCap: number | null = null;
+      let windowResetsAt: number | null = null;
+      try {
+        const [sp, rem, rst] = await Promise.all([
+          simulateViewRaw(shieldId, "spent_in_window"),
+          simulateViewRaw(shieldId, "remaining_cap"),
+          simulateViewRaw(shieldId, "window_resets_at"),
+        ]);
+        spentInWindow = Number(BigInt(sp)) / 1e7;
+        remainingCap = Number(BigInt(rem)) / 1e7;
+        windowResetsAt = Number(rst);
+      } catch {
+        // Older Shield without cap views
+      }
+      out.push({
+        shieldId,
+        owner: String(cfg.owner),
+        pool: String(cfg.pool),
+        triggerHf: Number(BigInt(cfg.trigger_hf)) / 1e7,
+        targetHf: Number(BigInt(cfg.target_hf)) / 1e7,
+        maxRepay: Number(BigInt(cfg.max_repay)) / 1e7,
+        tipBps: Number(cfg.tip_bps),
+        dailyCap:
+          cfg.daily_cap !== undefined ? Number(BigInt(cfg.daily_cap)) / 1e7 : null,
+        spentInWindow,
+        remainingCap,
+        windowResetsAt,
+        reserveUsd: Number(BigInt(reserveRaw)) / 1e7,
+        paused: Boolean(pausedRaw),
+        healthFactor,
+        healthError,
+      });
+    } catch {
+      // Skip unreadable entry
+    }
+  }
+  return out;
 }
 
 export { TIER_META, formatPrice14 };

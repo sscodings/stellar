@@ -134,7 +134,7 @@ async function main() {
     );
   };
 
-  log("\n=== S3: Single-Source RED Fail-Closed Replay — Pool B (bulwark_oracle) ===");
+  log("\n=== S3: Blackout (fail-closed) — Pool B (bulwark_oracle) ===");
   log(`Pool ID: ${target.poolId}`);
 
   try {
@@ -280,7 +280,7 @@ async function main() {
     const trueCollateralUsd = Number(COLLATERAL_TUSTRY) * TRUE_PRICES.tUSTRY.usd;
     const result = {
       scenario: "S3",
-      name: "Single-Source RED Fail-Closed Replay",
+      name: "Blackout (fail-closed)",
       pool: "B",
       poolId: target.poolId,
       oracle: target.oracle,

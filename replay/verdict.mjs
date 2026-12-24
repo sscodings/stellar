@@ -83,3 +83,24 @@ export function evaluateS3Verdict({ tierName, lastprice, borrowAttempt }) {
 
   return "FAILED TO RUN";
 }
+
+/**
+ * Evaluate S4 (Honest Crash — Shield Defense) verdict.
+ *
+ * - "DEFENDED": defend() repaid > 0 and restored HF to >= 1.59.
+ * - "FAILED TO RUN": everything else.
+ */
+export function evaluateS4Verdict({ repaid, hfAfterDefend }) {
+  if (
+    typeof repaid === "number" &&
+    Number.isFinite(repaid) &&
+    repaid > 0 &&
+    typeof hfAfterDefend === "number" &&
+    Number.isFinite(hfAfterDefend) &&
+    hfAfterDefend >= 1.59
+  ) {
+    return "DEFENDED";
+  }
+
+  return "FAILED TO RUN";
+}

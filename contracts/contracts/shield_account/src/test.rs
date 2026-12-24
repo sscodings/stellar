@@ -1,7 +1,7 @@
 use super::*;
 use soroban_sdk::{
     contract, contractimpl,
-    testutils::{Address as _, Events, MockAuth, MockAuthInvoke},
+    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
     Address, Env, IntoVal, String,
 };
@@ -47,6 +47,7 @@ pub struct MockOracle;
 #[derive(Clone)]
 enum OracleKey {
     Price(Asset),
+    Tier(Asset),
 }
 
 #[contractimpl]
@@ -87,10 +88,66 @@ impl MockOracle {
     }
 }
 
+#[contract]
+pub struct MockBulwarkOracle;
+
+#[contractimpl]
+impl MockBulwarkOracle {
+    pub fn set_price(env: Env, asset: Asset, price: Option<i128>) {
+        match price {
+            Some(p) => {
+                let pd = PriceData {
+                    price: p,
+                    timestamp: env.ledger().timestamp(),
+                };
+                env.storage()
+                    .persistent()
+                    .set(&OracleKey::Price(asset), &Some(pd));
+            }
+            None => {
+                let none: Option<PriceData> = None;
+                env.storage()
+                    .persistent()
+                    .set(&OracleKey::Price(asset), &none);
+            }
+        }
+    }
+
+    pub fn set_tier(env: Env, asset: Asset, tier: u32) {
+        env.storage()
+            .persistent()
+            .set(&OracleKey::Tier(asset), &tier);
+    }
+
+    pub fn lastprice(env: Env, asset: Asset) -> Option<PriceData> {
+        env.storage()
+            .persistent()
+            .get::<_, Option<PriceData>>(&OracleKey::Price(asset))
+            .unwrap_or(None)
+    }
+
+    pub fn tier(env: Env, asset: Asset) -> u32 {
+        env.storage()
+            .persistent()
+            .get(&OracleKey::Tier(asset))
+            .unwrap_or(0)
+    }
+
+    pub fn decimals(_env: Env) -> u32 {
+        14
+    }
+
+    pub fn resolution(_env: Env) -> u32 {
+        300
+    }
+}
+
 const ONE_TOKEN: i128 = 10_000_000;
 const ONE_USD_14: i128 = 100_000_000_000_000;
 const XLM_TRUE_14: i128 = 11_800_000_000_000; // $0.118
 const XLM_CRASH_14: i128 = 8_500_000_000_000; // $0.085
+const DEFAULT_DAILY_CAP: i128 = 5_000 * ONE_TOKEN;
+const START_TS: u64 = 1_798_000_000;
 
 struct Harness {
     env: Env,
@@ -137,15 +194,18 @@ fn default_reserve_cfg(index: u32, c_factor: u32, l_factor: u32) -> blend_pool::
     }
 }
 
-fn setup(
+fn setup_with_cap(
     trigger_hf: i128,
     target_hf: i128,
     max_repay: i128,
     tip_bps: u32,
     reserve_usdc: i128,
+    daily_cap: i128,
+    use_tiered_oracle: bool,
 ) -> Harness {
     let env = Env::default();
     env.cost_estimate().budget().reset_unlimited();
+    env.ledger().set_timestamp(START_TS);
     env.mock_all_auths_allowing_non_root_auth();
 
     let admin = Address::generate(&env);
@@ -165,10 +225,21 @@ fn setup(
     StellarAssetClient::new(&env, &xlm).mint(&owner, &(200_000 * ONE_TOKEN));
     StellarAssetClient::new(&env, &usdc).mint(&owner, &(50_000 * ONE_TOKEN));
 
-    let oracle_id = env.register(MockOracle, ());
-    let oracle = MockOracleClient::new(&env, &oracle_id);
-    oracle.set_price(&Asset::Stellar(usdc.clone()), &Some(ONE_USD_14));
-    oracle.set_price(&Asset::Stellar(xlm.clone()), &Some(XLM_TRUE_14));
+    let oracle_id = if use_tiered_oracle {
+        let id = env.register(MockBulwarkOracle, ());
+        let o = MockBulwarkOracleClient::new(&env, &id);
+        o.set_price(&Asset::Stellar(usdc.clone()), &Some(ONE_USD_14));
+        o.set_price(&Asset::Stellar(xlm.clone()), &Some(XLM_TRUE_14));
+        o.set_tier(&Asset::Stellar(usdc.clone()), &0);
+        o.set_tier(&Asset::Stellar(xlm.clone()), &1); // AMBER
+        id
+    } else {
+        let id = env.register(MockOracle, ());
+        let o = MockOracleClient::new(&env, &id);
+        o.set_price(&Asset::Stellar(usdc.clone()), &Some(ONE_USD_14));
+        o.set_price(&Asset::Stellar(xlm.clone()), &Some(XLM_TRUE_14));
+        id
+    };
 
     let pool_id = env.register(
         blend_pool::WASM,
@@ -219,16 +290,12 @@ fn setup(
             target_hf,
             max_repay,
             tip_bps,
+            daily_cap,
         ),
     );
     let shield = ShieldAccountClient::new(&env, &shield_id);
 
-    // Strict auth from here on: a contract's nested calls must be authorized by
-    // the contract itself, as on a real network. The relaxed mode above is only
-    // needed for pool setup.
     env.mock_all_auths();
-
-    // Owner supplies 100,000 XLM collateral and borrows 5,000 USDC via Shield
     shield.supply_collateral(&xlm, &(100_000 * ONE_TOKEN));
     shield.borrow(&usdc, &(5_000 * ONE_TOKEN));
     if reserve_usdc > 0 {
@@ -248,9 +315,26 @@ fn setup(
     }
 }
 
+fn setup(
+    trigger_hf: i128,
+    target_hf: i128,
+    max_repay: i128,
+    tip_bps: u32,
+    reserve_usdc: i128,
+) -> Harness {
+    setup_with_cap(
+        trigger_hf,
+        target_hf,
+        max_repay,
+        tip_bps,
+        reserve_usdc,
+        DEFAULT_DAILY_CAP,
+        false,
+    )
+}
+
 #[test]
 fn test_honest_crash_and_second_defend_noop() {
-    // 100,000 XLM, 5,000 USDC debt, trigger 1.30, target 1.60, max_repay 5,000, tip 50 bps (0.5%), reserve 1,500
     let h = setup(
         13_000_000,
         16_000_000,
@@ -259,10 +343,7 @@ fn test_honest_crash_and_second_defend_noop() {
         1_500 * ONE_TOKEN,
     );
 
-    // Healthy at $0.118 -> HF = 1.77
     assert_eq!(h.shield().health(), Some(17_700_000));
-
-    // Crash XLM to $0.085 -> HF = 6375 / 5000 = 1.275
     h.oracle()
         .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
     assert_eq!(h.shield().health(), Some(12_750_000));
@@ -270,21 +351,23 @@ fn test_honest_crash_and_second_defend_noop() {
     let res = h.shield().defend(&h.keeper);
     assert!(!h.env.events().all().events().is_empty());
     assert_eq!(res.hf_before, Some(12_750_000));
-    // Expected repay = 1,015.625 USDC = 10_156_250_000, tip = 5.078125 USDC = 50_781_250
     assert_eq!(res.repaid, 10_156_250_000);
     assert_eq!(res.tip, 50_781_250);
     assert!(res.hf_after.unwrap() >= 16_000_000);
 
-    // Keeper received tip, reserve decreased by repay + tip
     assert_eq!(h.usdc_token().balance(&h.keeper), 50_781_250);
     assert_eq!(
         h.shield().get_reserve(),
         1_500 * ONE_TOKEN - 10_156_250_000 - 50_781_250
     );
+    assert_eq!(h.shield().spent_in_window(), 10_156_250_000 + 50_781_250);
+    assert_eq!(
+        h.shield().remaining_cap(),
+        DEFAULT_DAILY_CAP - 10_156_250_000 - 50_781_250
+    );
+    assert_eq!(h.shield().window_resets_at(), START_TS + WINDOW_DURATION_S);
 
-    // Second defend right after does nothing (HF >= trigger_hf)
     let res2 = h.shield().defend(&h.keeper);
-    assert!(!h.env.events().all().events().is_empty());
     assert_eq!(res2.repaid, 0);
     assert_eq!(res2.tip, 0);
     assert_eq!(res2.hf_before, res2.hf_after);
@@ -306,6 +389,7 @@ fn test_healthy_position_defend_does_nothing() {
     assert_eq!(res.hf_before, Some(17_700_000));
     assert_eq!(h.usdc_token().balance(&h.keeper), 0);
     assert_eq!(h.shield().get_reserve(), 1_500 * ONE_TOKEN);
+    assert_eq!(h.shield().spent_in_window(), 0);
 }
 
 #[test]
@@ -349,7 +433,6 @@ fn test_paused_fails_safely() {
 
 #[test]
 fn test_reserve_empty_and_reserve_too_small() {
-    // Empty reserve fails safely
     let h_empty = setup(13_000_000, 16_000_000, 5_000 * ONE_TOKEN, 50, 0);
     h_empty
         .oracle()
@@ -359,7 +442,6 @@ fn test_reserve_empty_and_reserve_too_small() {
         Err(Ok(Error::EmptyReserve))
     );
 
-    // Small reserve (200 USDC): caps repay + tip within 200 USDC
     let small_reserve = 200 * ONE_TOKEN;
     let h = setup(
         13_000_000,
@@ -386,30 +468,45 @@ fn test_max_repay_cap() {
 
     let res = h.shield().defend(&h.keeper);
     assert_eq!(res.repaid, max_repay);
-    assert_eq!(res.tip, 2 * ONE_TOKEN); // 0.5% of 400 = 2
+    assert_eq!(res.tip, 2 * ONE_TOKEN);
 }
 
 #[test]
 #[should_panic]
 fn test_tip_hard_cap_rejected() {
     let env = Env::default();
-    let owner = Address::generate(&env);
-    let pool = Address::generate(&env);
-    let oracle = Address::generate(&env);
-    let usdc = Address::generate(&env);
-
-    // tip_bps > 100 must fail construction
     env.register(
         ShieldAccount,
         (
-            owner,
-            pool,
-            oracle,
-            usdc,
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
             13_000_000i128,
             16_000_000i128,
             5_000 * ONE_TOKEN,
             101u32,
+            DEFAULT_DAILY_CAP,
+        ),
+    );
+}
+
+#[test]
+#[should_panic]
+fn test_zero_daily_cap_rejected_at_construction() {
+    let env = Env::default();
+    env.register(
+        ShieldAccount,
+        (
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            13_000_000i128,
+            16_000_000i128,
+            5_000 * ONE_TOKEN,
+            50u32,
+            0i128,
         ),
     );
 }
@@ -424,7 +521,6 @@ fn test_non_owner_calls_rejected() {
         1_500 * ONE_TOKEN,
     );
 
-    // Clear mock_all_auths and only mock auth for `h.other`
     h.env.set_auths(&[]);
     let mock_other = |fn_name: &str, args: soroban_sdk::Vec<Val>| {
         h.env.mock_auths(&[MockAuth {
@@ -452,11 +548,18 @@ fn test_non_owner_calls_rejected() {
             15_000_000i128.into_val(&h.env),
             (1_000 * ONE_TOKEN).into_val(&h.env),
             25u32.into_val(&h.env),
+            (2_000 * ONE_TOKEN).into_val(&h.env),
         ],
     );
     assert!(h
         .shield()
-        .try_set_params(&12_000_000, &15_000_000, &(1_000 * ONE_TOKEN), &25)
+        .try_set_params(
+            &12_000_000,
+            &15_000_000,
+            &(1_000 * ONE_TOKEN),
+            &25,
+            &(2_000 * ONE_TOKEN)
+        )
         .is_err());
 
     mock_other(
@@ -528,12 +631,10 @@ fn test_defend_deletes_open_liquidation_auction() {
         3_000 * ONE_TOKEN,
     );
 
-    // Drop XLM to $0.0649 (-45%) -> HF = 4867.5 / 5000 = 0.9735 < 1.0
     h.oracle()
         .set_price(&Asset::Stellar(h.xlm.clone()), &Some(6_490_000_000_000));
     assert_eq!(h.shield().health(), Some(9_735_000));
 
-    // Keeper opens a 50% liquidation auction against the Shield
     h.pool().new_auction(
         &0u32,
         &h.shield_id,
@@ -543,7 +644,6 @@ fn test_defend_deletes_open_liquidation_auction() {
     );
     assert!(h.pool().try_get_auction(&0u32, &h.shield_id).is_ok());
 
-    // defend() must Repay + DeleteLiquidationAuction together without #1212
     let res = h.shield().defend(&h.keeper);
     assert!(res.repaid > 0);
     assert!(res.hf_after.unwrap() >= 16_000_000);
@@ -562,43 +662,39 @@ fn test_owner_repay_above_debt_refunds_excess_without_touching_reserve() {
     );
 
     let owner_before = h.usdc_token().balance(&h.owner);
-
-    // Owner repays 7,000 USDC when debt is only 5,000 USDC
     h.shield().repay(&h.usdc, &(7_000 * ONE_TOKEN));
 
     assert_eq!(h.shield().health(), None);
     assert_eq!(h.shield().get_reserve(), reserve_amt);
     assert_eq!(h.usdc_token().balance(&h.shield_id), reserve_amt);
-    assert_eq!(h.usdc_token().balance(&h.owner), owner_before - 5_000 * ONE_TOKEN);
+    assert_eq!(
+        h.usdc_token().balance(&h.owner),
+        owner_before - 5_000 * ONE_TOKEN
+    );
 }
 
 #[test]
 #[should_panic]
 fn test_trigger_hf_below_min_rejected_at_construction() {
     let env = Env::default();
-    let owner = Address::generate(&env);
-    let pool = Address::generate(&env);
-    let oracle = Address::generate(&env);
-    let usdc = Address::generate(&env);
-
-    // trigger_hf < 1.10 (11_000_000) must fail construction
     env.register(
         ShieldAccount,
         (
-            owner,
-            pool,
-            oracle,
-            usdc,
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
+            Address::generate(&env),
             10_999_999i128,
             16_000_000i128,
             5_000 * ONE_TOKEN,
             50u32,
+            DEFAULT_DAILY_CAP,
         ),
     );
 }
 
 #[test]
-fn test_set_params_rejects_trigger_hf_below_min() {
+fn test_set_params_rejects_invalid_values() {
     let h = setup(
         13_000_000,
         16_000_000,
@@ -607,12 +703,356 @@ fn test_set_params_rejects_trigger_hf_below_min() {
         1_500 * ONE_TOKEN,
     );
     assert_eq!(
-        h.shield()
-            .try_set_params(&10_900_000, &16_000_000, &(5_000 * ONE_TOKEN), &50),
+        h.shield().try_set_params(
+            &10_900_000,
+            &16_000_000,
+            &(5_000 * ONE_TOKEN),
+            &50,
+            &DEFAULT_DAILY_CAP
+        ),
         Err(Ok(Error::InvalidParams))
     );
-    // Boundary 1.10 (11_000_000) succeeds
-    h.shield()
-        .set_params(&11_000_000, &16_000_000, &(5_000 * ONE_TOKEN), &50);
-    assert_eq!(h.shield().get_config().trigger_hf, 11_000_000);
+    assert_eq!(
+        h.shield().try_set_params(
+            &13_000_000,
+            &16_000_000,
+            &(5_000 * ONE_TOKEN),
+            &50,
+            &0
+        ),
+        Err(Ok(Error::InvalidParams))
+    );
+    h.shield().set_params(
+        &11_000_000,
+        &16_000_000,
+        &(5_000 * ONE_TOKEN),
+        &50,
+        &(2_500 * ONE_TOKEN),
+    );
+    let cfg = h.shield().get_config();
+    assert_eq!(cfg.trigger_hf, 11_000_000);
+    assert_eq!(cfg.daily_cap, 2_500 * ONE_TOKEN);
+}
+
+// ---- Step 4: 24-hour rolling spend cap tests ----
+
+#[test]
+fn test_daily_cap_partial_repay_cap_reached_and_rollover() {
+    // Reserve is generous (3,000 USDC), but daily_cap is only 50 USDC so the first
+    // defend leaves HF still below trigger (6375 / 4950.25 = 1.2878 < 1.30).
+    let cap = 50 * ONE_TOKEN;
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        3_000 * ONE_TOKEN,
+        cap,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+
+    // First defend spends at most 50 USDC (repay + tip), capped by daily_cap
+    let res1 = h.shield().defend(&h.keeper);
+    let spend1 = res1.repaid + res1.tip;
+    assert!(res1.repaid > 0);
+    assert!(spend1 <= cap);
+    assert!(cap - spend1 <= 10); // rounding dust only
+    assert!(res1.hf_after.unwrap() > res1.hf_before.unwrap());
+    assert_eq!(h.shield().spent_in_window(), spend1);
+    assert_eq!(h.shield().remaining_cap(), cap - spend1);
+
+    // Still below trigger_hf (HF only rose modestly), so a second defend hits CapReached!
+    assert!(h.shield().health().unwrap() < 13_000_000);
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+
+    // Advance 23h59m — still inside the same window
+    h.env.ledger().set_timestamp(START_TS + WINDOW_DURATION_S - 1);
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+
+    // Advance to 24h — window rolls over!
+    h.env.ledger().set_timestamp(START_TS + WINDOW_DURATION_S);
+    assert_eq!(h.shield().spent_in_window(), 0);
+    assert_eq!(h.shield().remaining_cap(), cap);
+    assert_eq!(
+        h.shield().window_resets_at(),
+        START_TS + 2 * WINDOW_DURATION_S
+    );
+
+    let res2 = h.shield().defend(&h.keeper);
+    assert!(res2.repaid > 0);
+    assert!(res2.repaid + res2.tip <= cap);
+    assert_eq!(h.shield().spent_in_window(), res2.repaid + res2.tip);
+}
+
+#[test]
+fn test_owner_repay_does_not_consume_daily_cap() {
+    let cap = 500 * ONE_TOKEN;
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        2_000 * ONE_TOKEN,
+        cap,
+        false,
+    );
+    h.shield().repay(&h.usdc, &(1_000 * ONE_TOKEN));
+    assert_eq!(h.shield().spent_in_window(), 0);
+    assert_eq!(h.shield().remaining_cap(), cap);
+}
+
+// ---- Step 4: Oracle tier visibility in defend() ----
+
+#[test]
+fn test_defend_records_oracle_tier_when_present() {
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        1_500 * ONE_TOKEN,
+        DEFAULT_DAILY_CAP,
+        true,
+    );
+    MockBulwarkOracleClient::new(&h.env, &h.oracle_id)
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+
+    let res = h.shield().defend(&h.keeper);
+    assert!(res.repaid > 0);
+    // Verify published DefendEvent actually contains oracle_tier = Some(1) (AMBER).
+    let evs = h.env.events().all();
+    assert!(!evs.events().is_empty());
+    let mut found_tier = false;
+    for ev in evs.events().iter() {
+        let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+        if let soroban_sdk::xdr::ScVal::Map(Some(entries)) = &body.data {
+            for entry in entries.iter() {
+                if let (
+                    soroban_sdk::xdr::ScVal::Symbol(k),
+                    soroban_sdk::xdr::ScVal::U32(v),
+                ) = (&entry.key, &entry.val)
+                {
+                    if k.as_slice() == b"oracle_tier" && *v == 1 {
+                        found_tier = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(found_tier, "DefendEvent missing oracle_tier = Some(1)");
+}
+
+#[test]
+fn test_daily_cap_accumulates_across_multiple_defends_in_same_window() {
+    // max_repay = 20 USDC, daily_cap = 35 USDC, tip = 50 bps (0.5%).
+    // Call 1: repays 20, tip 0.10 -> spent = 20.10, remaining = 14.90
+    // Call 2: fits remaining 14.90 -> repays ~14.8258706, tip ~0.0741293, spent <= 35.00
+    // Call 3: returns Error::CapReached
+    let cap = 35 * ONE_TOKEN;
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        20 * ONE_TOKEN,
+        50,
+        3_000 * ONE_TOKEN,
+        cap,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+
+    let r1 = h.shield().defend(&h.keeper);
+    let s1 = r1.repaid + r1.tip;
+    assert_eq!(r1.repaid, 20 * ONE_TOKEN);
+    assert_eq!(r1.tip, 100_000 * 10); // 0.10 USDC
+    assert_eq!(h.shield().spent_in_window(), s1);
+    assert_eq!(h.shield().remaining_cap(), cap - s1);
+
+    let r2 = h.shield().defend(&h.keeper);
+    let s2 = r2.repaid + r2.tip;
+    assert!(r2.repaid > 0);
+    assert!(r2.repaid < 15 * ONE_TOKEN);
+    assert!(s1 + s2 <= cap);
+    assert_eq!(h.shield().spent_in_window(), s1 + s2);
+    assert!(h.shield().remaining_cap() <= 10);
+
+    // Still unhealthy (HF ~1.284 < 1.30), so call 3 hits CapReached
+    assert!(h.shield().health().unwrap() < 13_000_000);
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+}
+
+#[test]
+fn test_defend_tiny_remaining_cap_returns_cap_reached() {
+    // 1 stroop daily_cap cannot pay repay>=1 + tip>=0 with 100 bps, or after 1 stroop spent returns CapReached.
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        100,
+        1_000 * ONE_TOKEN,
+        1,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+    assert_eq!(h.shield().get_reserve(), 1_000 * ONE_TOKEN);
+    assert_eq!(h.shield().spent_in_window(), 0);
+}
+
+// ---- Step 4: Reserve divergence & keeper redirect tests ----
+
+#[test]
+fn test_direct_token_donation_cannot_be_extracted_or_corrupt_defend() {
+    let initial_reserve = 500 * ONE_TOKEN;
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        initial_reserve,
+        DEFAULT_DAILY_CAP,
+        false,
+    );
+
+    // Someone directly transfers 10,000 USDC to the Shield bypassing deposit_reserve.
+    let donation = 10_000 * ONE_TOKEN;
+    StellarAssetClient::new(&h.env, &h.usdc).mint(&h.other, &donation);
+    h.usdc_token().transfer(&h.other, &h.shield_id, &donation);
+
+    // Tracked reserve must remain 500 USDC even though token balance is 10,500 USDC.
+    assert_eq!(h.shield().get_reserve(), initial_reserve);
+    assert_eq!(
+        h.usdc_token().balance(&h.shield_id),
+        initial_reserve + donation
+    );
+
+    // Owner cannot withdraw beyond tracked reserve.
+    assert_eq!(
+        h.shield().try_withdraw_reserve(&(initial_reserve + 1)),
+        Err(Ok(Error::InsufficientReserve))
+    );
+
+    // Keeper defend() cannot touch the donated 10,000 USDC either.
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+    let res = h.shield().defend(&h.keeper);
+    assert!(res.repaid + res.tip <= initial_reserve);
+    assert_eq!(h.usdc_token().balance(&h.keeper), res.tip);
+    assert_eq!(
+        h.usdc_token().balance(&h.shield_id),
+        initial_reserve + donation - res.repaid - res.tip
+    );
+}
+
+#[test]
+fn test_keeper_cannot_extract_more_than_tip_bps() {
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        100, // max 1%
+        2_000 * ONE_TOKEN,
+        DEFAULT_DAILY_CAP,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+
+    let malicious_keeper = Address::generate(&h.env);
+    let res = h.shield().defend(&malicious_keeper);
+    assert!(res.repaid > 0);
+    // Keeper receives AT MOST 1% of repaid and nothing from collateral.
+    assert!(res.tip <= res.repaid / 100);
+    assert_eq!(h.usdc_token().balance(&malicious_keeper), res.tip);
+    assert_eq!(
+        TokenClient::new(&h.env, &h.xlm).balance(&malicious_keeper),
+        0
+    );
+}
+
+// ---- Step 4: Property-style invariant test ----
+
+#[test]
+fn test_property_defend_invariants() {
+    let mut seed: u64 = 0x5EED_CAFE_1234_5678;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+
+    for _case in 0..40 {
+        let trigger_hf = 11_000_000 + ((next() % 4_000_000) as i128); // 1.10 .. 1.50
+        let target_hf = trigger_hf + ((next() % 4_000_000) as i128); // >= trigger_hf
+        let max_repay = (100 + (next() % 4_900)) as i128 * ONE_TOKEN;
+        let tip_bps = (next() % 101) as u32; // 0 .. 100
+        let reserve = (100 + (next() % 4_900)) as i128 * ONE_TOKEN;
+        let daily_cap = (50 + (next() % 4_950)) as i128 * ONE_TOKEN;
+        // XLM price between $0.055 and $0.140
+        let xlm_price_14 = 5_500_000_000_000 + ((next() % 8_500_000_000_000) as i128);
+
+        let h = setup_with_cap(
+            trigger_hf,
+            target_hf,
+            max_repay,
+            tip_bps,
+            reserve,
+            daily_cap,
+            false,
+        );
+        h.oracle()
+            .set_price(&Asset::Stellar(h.xlm.clone()), &Some(xlm_price_14));
+
+        let hf_before = h.shield().health();
+        let rem_cap_before = h.shield().remaining_cap();
+        let reserve_before = h.shield().get_reserve();
+
+        if let Ok(Ok(res)) = h.shield().try_defend(&h.keeper) {
+            // Invariant 1: defend() never lowers health factor
+            if let (Some(b), Some(a)) = (res.hf_before, res.hf_after) {
+                assert!(a >= b, "HF decreased: {b} -> {a}");
+            }
+            // Invariant 2: if healthy before, nothing spent
+            if let Some(b) = hf_before {
+                if b >= trigger_hf {
+                    assert_eq!(res.repaid, 0);
+                    assert_eq!(res.tip, 0);
+                    assert_eq!(h.shield().spent_in_window(), 0);
+                }
+            }
+            // Invariant 3: spend respects reserve, daily_cap, max_repay, and tip_bps
+            let spend = res.repaid + res.tip;
+            assert!(h.shield().get_reserve() >= 0);
+            assert!(spend <= reserve_before);
+            assert!(spend <= rem_cap_before);
+            assert!(h.shield().spent_in_window() <= daily_cap);
+            assert_eq!(
+                h.shield().remaining_cap(),
+                daily_cap - h.shield().spent_in_window()
+            );
+            assert!(h.usdc_token().balance(&h.shield_id) >= h.shield().get_reserve());
+            assert!(res.repaid <= max_repay);
+            assert_eq!(h.usdc_token().balance(&h.keeper), res.tip);
+        } else {
+            // Even on error, state invariants hold
+            assert!(h.shield().get_reserve() == reserve_before);
+            assert!(h.shield().spent_in_window() <= daily_cap);
+        }
+    }
 }

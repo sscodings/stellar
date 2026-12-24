@@ -178,6 +178,9 @@ export default function App() {
     { label: "ChaosFeed (demo stand-in)", id: DEPLOYMENT.contracts.chaosFeed },
     { label: "Reflector", id: DEPLOYMENT.contracts.reflector },
     { label: "RedStone", id: DEPLOYMENT.contracts.redstoneMulti },
+    ...( (DEPLOYMENT.contracts as Record<string, string>).shieldFactory
+      ? [{ label: "ShieldFactory", id: (DEPLOYMENT.contracts as Record<string, string>).shieldFactory }]
+      : [] ),
   ];
 
   return (
@@ -268,7 +271,7 @@ export default function App() {
             className={mainView === "shield" ? "tab active" : "tab"}
             onClick={() => setMainView("shield")}
           >
-            Shield
+            S4 · Shield
           </button>
         </div>
 

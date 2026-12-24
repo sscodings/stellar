@@ -2,7 +2,8 @@
 
 //! Bulwark Shield Account — single-owner smart account that owns a Blend v2
 //! position and lets any keeper execute bounded `Repay`-only rescues when
-//! health factor drops below `trigger_hf`.
+//! health factor drops below `trigger_hf`, protected by both a pre-funded
+//! reserve and a rolling 24-hour spend cap (`repay + tip <= daily_cap`).
 
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
@@ -15,6 +16,7 @@ pub const SCALAR_12: i128 = 1_000_000_000_000;
 pub const BPS_DENOM: i128 = 10_000;
 pub const MAX_TIP_BPS: u32 = 100;
 pub const MIN_TRIGGER_HF: i128 = 11_000_000; // 1.10 (7 decimals)
+pub const WINDOW_DURATION_S: u64 = 86_400; // 24 hours
 
 pub const REQ_SUPPLY_COLLATERAL: u32 = 2;
 pub const REQ_WITHDRAW_COLLATERAL: u32 = 3;
@@ -110,6 +112,7 @@ pub struct ShieldConfig {
     pub target_hf: i128,
     pub max_repay: i128,
     pub tip_bps: u32,
+    pub daily_cap: i128,
 }
 
 /// Event emitted on every `defend` call.
@@ -122,6 +125,9 @@ pub struct DefendEvent {
     pub tip: i128,
     pub hf_before: Option<i128>,
     pub hf_after: Option<i128>,
+    pub oracle_tier: Option<u32>,
+    pub spent_in_window: i128,
+    pub remaining_cap: i128,
 }
 
 /// Return value of `defend`.
@@ -140,6 +146,8 @@ enum DataKey {
     Config,
     Reserve,
     Paused,
+    WindowStart,
+    WindowSpent,
 }
 
 #[contracterror]
@@ -155,6 +163,7 @@ pub enum Error {
     InsufficientReserve = 7,
     RepayAssetNotInPool = 8,
     MathOverflow = 9,
+    CapReached = 10,
 }
 
 struct PositionSummary {
@@ -164,6 +173,7 @@ struct PositionSummary {
     repay_l_factor: u32,
     repay_scalar: i128,
     repay_price: i128,
+    worst_tier: Option<u32>,
 }
 
 #[contract]
@@ -183,8 +193,9 @@ impl ShieldAccount {
         target_hf: i128,
         max_repay: i128,
         tip_bps: u32,
+        daily_cap: i128,
     ) -> Result<(), Error> {
-        Self::validate_params(trigger_hf, target_hf, max_repay, tip_bps)?;
+        Self::validate_params(trigger_hf, target_hf, max_repay, tip_bps, daily_cap)?;
         let cfg = ShieldConfig {
             owner,
             pool,
@@ -194,10 +205,15 @@ impl ShieldAccount {
             target_hf,
             max_repay,
             tip_bps,
+            daily_cap,
         };
         env.storage().instance().set(&DataKey::Config, &cfg);
         env.storage().instance().set(&DataKey::Reserve, &0i128);
         env.storage().instance().set(&DataKey::Paused, &false);
+        env.storage()
+            .instance()
+            .set(&DataKey::WindowStart, &env.ledger().timestamp());
+        env.storage().instance().set(&DataKey::WindowSpent, &0i128);
         Ok(())
     }
 
@@ -213,6 +229,31 @@ impl ShieldAccount {
 
     pub fn is_paused(env: Env) -> bool {
         env.storage().instance().get(&DataKey::Paused).unwrap_or(false)
+    }
+
+    /// Total `repay + tip` spent by `defend()` in the current active 24-hour window.
+    /// Returns `0` once the previous window has expired.
+    pub fn spent_in_window(env: Env) -> i128 {
+        let (spent, _start, _expired) = Self::current_window(&env);
+        spent
+    }
+
+    /// Remaining `repay + tip` budget in the current 24-hour window.
+    pub fn remaining_cap(env: Env) -> i128 {
+        let cfg = Self::load_config(&env);
+        let (spent, _start, _expired) = Self::current_window(&env);
+        cfg.daily_cap.saturating_sub(spent).max(0)
+    }
+
+    /// Timestamp (seconds) when the current 24-hour spend window resets.
+    /// If the previous window already expired, returns `now + 86_400`.
+    pub fn window_resets_at(env: Env) -> u64 {
+        let (_spent, start, expired) = Self::current_window(&env);
+        if expired {
+            env.ledger().timestamp().saturating_add(WINDOW_DURATION_S)
+        } else {
+            start.saturating_add(WINDOW_DURATION_S)
+        }
     }
 
     /// Compute the Shield's current health factor (7 decimals).
@@ -262,6 +303,8 @@ impl ShieldAccount {
         ))
     }
 
+    /// Owner-initiated repay. Does NOT count against the 24-hour `defend()` spend cap.
+    /// Excess tokens above actual debt are refunded directly to `owner`.
     pub fn repay(env: Env, asset: Address, amount: i128) -> Result<Positions, Error> {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
@@ -341,13 +384,15 @@ impl ShieldAccount {
         target_hf: i128,
         max_repay: i128,
         tip_bps: u32,
+        daily_cap: i128,
     ) -> Result<(), Error> {
-        Self::validate_params(trigger_hf, target_hf, max_repay, tip_bps)?;
+        Self::validate_params(trigger_hf, target_hf, max_repay, tip_bps, daily_cap)?;
         let mut cfg = Self::require_owner(&env)?;
         cfg.trigger_hf = trigger_hf;
         cfg.target_hf = target_hf;
         cfg.max_repay = max_repay;
         cfg.tip_bps = tip_bps;
+        cfg.daily_cap = daily_cap;
         env.storage().instance().set(&DataKey::Config, &cfg);
         Ok(())
     }
@@ -368,6 +413,8 @@ impl ShieldAccount {
 
     /// Defend the Shield's Blend position by repaying `repay_asset` debt from the
     /// pre-funded reserve when health factor < `trigger_hf`.
+    /// Enforces `repay + tip <= reserve`, `repay <= max_repay`, and
+    /// `spent_in_window + repay + tip <= daily_cap`.
     pub fn defend(env: Env, keeper: Address) -> Result<DefendResult, Error> {
         keeper.require_auth();
 
@@ -383,6 +430,8 @@ impl ShieldAccount {
         let cfg = Self::load_config(&env);
         let summary = Self::compute_position_summary(&env, &cfg)?;
         let hf_before = Self::hf_from_summary(&env, &summary);
+        let (spent_now, win_start, win_expired) = Self::current_window(&env);
+        let rem_cap = cfg.daily_cap.saturating_sub(spent_now).max(0);
 
         // Do nothing unless health factor is strictly below trigger_hf.
         let should_defend = match hf_before {
@@ -397,6 +446,9 @@ impl ShieldAccount {
                 tip: 0,
                 hf_before,
                 hf_after: hf_before,
+                oracle_tier: summary.worst_tier,
+                spent_in_window: spent_now,
+                remaining_cap: rem_cap,
             }
             .publish(&env);
             return Ok(DefendResult {
@@ -411,6 +463,10 @@ impl ShieldAccount {
             return Err(Error::RepayAssetNotInPool);
         }
 
+        if rem_cap <= 0 {
+            return Err(Error::CapReached);
+        }
+
         // Target liability_base = collateral_base * SCALAR_7 / target_hf (floor).
         let target_liab_base =
             Self::mul_div_floor(&env, summary.collateral_base, SCALAR_7, cfg.target_hf)?;
@@ -422,6 +478,9 @@ impl ShieldAccount {
                 tip: 0,
                 hf_before,
                 hf_after: hf_before,
+                oracle_tier: summary.worst_tier,
+                spent_in_window: spent_now,
+                remaining_cap: rem_cap,
             }
             .publish(&env);
             return Ok(DefendResult {
@@ -447,22 +506,38 @@ impl ShieldAccount {
             .min(summary.repay_debt_underlying);
 
         // Fit both repay and keeper tip inside `reserve`.
-        let max_repay_with_tip = Self::mul_div_floor(
+        let max_repay_with_reserve = Self::mul_div_floor(
             &env,
             reserve,
             BPS_DENOM,
             BPS_DENOM + (cfg.tip_bps as i128),
         )?;
-        repay = repay.min(max_repay_with_tip);
+        repay = repay.min(max_repay_with_reserve);
 
         if repay <= 0 {
             return Err(Error::InsufficientReserve);
+        }
+
+        // Fit both repay and keeper tip inside the remaining 24-hour cap.
+        let max_repay_with_cap = Self::mul_div_floor(
+            &env,
+            rem_cap,
+            BPS_DENOM,
+            BPS_DENOM + (cfg.tip_bps as i128),
+        )?;
+        repay = repay.min(max_repay_with_cap);
+
+        if repay <= 0 {
+            return Err(Error::CapReached);
         }
 
         let tip = Self::mul_div_floor(&env, repay, cfg.tip_bps as i128, BPS_DENOM)?;
         let total_spend = repay.checked_add(tip).ok_or(Error::MathOverflow)?;
         if total_spend > reserve {
             return Err(Error::InsufficientReserve);
+        }
+        if total_spend > rem_cap {
+            return Err(Error::CapReached);
         }
 
         let shield = env.current_contract_address();
@@ -471,9 +546,23 @@ impl ShieldAccount {
             return Err(Error::InsufficientReserve);
         }
 
+        // Update reserve and 24-hour spend window BEFORE external calls (CEI).
+        let new_reserve = reserve - total_spend;
+        let new_window_start = if win_expired {
+            env.ledger().timestamp()
+        } else {
+            win_start
+        };
+        let new_spent = spent_now.checked_add(total_spend).ok_or(Error::MathOverflow)?;
+        let new_rem_cap = cfg.daily_cap.saturating_sub(new_spent).max(0);
+
+        env.storage().instance().set(&DataKey::Reserve, &new_reserve);
         env.storage()
             .instance()
-            .set(&DataKey::Reserve, &(reserve - total_spend));
+            .set(&DataKey::WindowStart, &new_window_start);
+        env.storage()
+            .instance()
+            .set(&DataKey::WindowSpent, &new_spent);
 
         // Repay-only path: send funds only to the pool (Repay) and keeper's tip.
         // If an open liquidation auction exists on the Shield, delete it in the same submit().
@@ -507,6 +596,9 @@ impl ShieldAccount {
             tip,
             hf_before,
             hf_after,
+            oracle_tier: after_summary.worst_tier.or(summary.worst_tier),
+            spent_in_window: new_spent,
+            remaining_cap: new_rem_cap,
         }
         .publish(&env);
 
@@ -533,13 +625,38 @@ impl ShieldAccount {
         Ok(cfg)
     }
 
+    fn current_window(env: &Env) -> (i128, u64, bool) {
+        let now = env.ledger().timestamp();
+        let start: u64 = env
+            .storage()
+            .instance()
+            .get(&DataKey::WindowStart)
+            .unwrap_or(now);
+        let expired = now >= start.saturating_add(WINDOW_DURATION_S);
+        if expired {
+            (0, now, true)
+        } else {
+            let spent: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::WindowSpent)
+                .unwrap_or(0);
+            (spent, start, false)
+        }
+    }
+
     fn validate_params(
         trigger_hf: i128,
         target_hf: i128,
         max_repay: i128,
         tip_bps: u32,
+        daily_cap: i128,
     ) -> Result<(), Error> {
-        if trigger_hf < MIN_TRIGGER_HF || target_hf < trigger_hf || max_repay <= 0 {
+        if trigger_hf < MIN_TRIGGER_HF
+            || target_hf < trigger_hf
+            || max_repay <= 0
+            || daily_cap <= 0
+        {
             return Err(Error::InvalidParams);
         }
         if tip_bps > MAX_TIP_BPS {
@@ -627,6 +744,20 @@ impl ShieldAccount {
         }
     }
 
+    /// Best-effort oracle tier probe (0 GREEN, 1 AMBER, 2 RED).
+    /// Returns `None` if the oracle does not expose `tier(Asset)`.
+    fn query_oracle_tier(env: &Env, oracle: &Address, asset: &Address) -> Option<u32> {
+        let args: Vec<Val> = vec![env, Asset::Stellar(asset.clone()).into_val(env)];
+        match env.try_invoke_contract::<u32, soroban_sdk::Error>(
+            oracle,
+            &symbol_short!("tier"),
+            args,
+        ) {
+            Ok(Ok(t)) => Some(t),
+            _ => None,
+        }
+    }
+
     fn compute_position_summary(env: &Env, cfg: &ShieldConfig) -> Result<PositionSummary, Error> {
         let shield = env.current_contract_address();
 
@@ -648,6 +779,7 @@ impl ShieldAccount {
         let mut repay_scalar: i128 = SCALAR_7;
         let mut repay_price: i128 = 0;
         let mut found_repay_asset = false;
+        let mut worst_tier: Option<u32> = None;
 
         for i in 0..reserve_list.len() {
             let asset = reserve_list.get_unchecked(i);
@@ -665,6 +797,13 @@ impl ShieldAccount {
                 vec![env, asset.clone().into_val(env)],
             );
             let price = Self::query_oracle_price(env, &cfg.oracle, &reserve.asset)?;
+
+            if let Some(t) = Self::query_oracle_tier(env, &cfg.oracle, &reserve.asset) {
+                worst_tier = Some(match worst_tier {
+                    Some(prev) if prev >= t => prev,
+                    _ => t,
+                });
+            }
 
             if b_bal > 0 {
                 let b_underlying = Self::mul_div_floor(env, b_bal, reserve.data.b_rate, SCALAR_12)?;
@@ -709,6 +848,7 @@ impl ShieldAccount {
             repay_l_factor,
             repay_scalar,
             repay_price,
+            worst_tier,
         })
     }
 

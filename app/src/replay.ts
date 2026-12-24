@@ -94,6 +94,25 @@ export interface ReplayResultsBundle {
   s2B: ReplayResultJson | null;
 }
 
+export interface ShieldResultJson {
+  scenario: string;
+  name: string;
+  pool: string;
+  poolId: string;
+  oracle: string;
+  shieldId: string;
+  owner: string;
+  keeper: string;
+  ranAt: string;
+  verdict?: string;
+  repaid: number;
+  tip: number;
+  hfInitial: number | null;
+  hfBeforeDefend: number | null;
+  hfAfterDefend: number | null;
+  steps: ReplayStep[];
+}
+
 export interface ReplayJobStatus {
   running: boolean;
   job: string | null;

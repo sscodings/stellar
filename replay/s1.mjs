@@ -21,10 +21,12 @@ import {
   TIER_NAMES,
   STATUS_NAMES,
 } from "./lib.mjs";
+import { evaluateS1Verdict } from "./verdict.mjs";
 
 const COLLATERAL_TUSTRY = 13_003n; // true value ~$13,783.18 @ $1.06
 const SPIKED_PRICE_14 = 107n * 10n ** 14n; // $107.00 (~100x YieldBlox replay)
 const OVERSIZED_BORROW_USD = 939_141; // ~90% of $1,043,490 effective collateral at $107
+const NORMAL_BORROW_USD = 9_000; // within true borrow cap (~$10,337) while thin feed is spiked
 
 async function readBulwarkDiag(server, dep, sac) {
   const oracle = dep.contracts.bulwarkOracle;
@@ -190,6 +192,7 @@ async function main() {
 
   // Step 5: Attempt borrow
   let borrowAttempt;
+  let normalBorrow = null;
   if (target.key === "A") {
     const borrowTarget = Math.min(borrowCapUsd * 0.9, availUsdc * 0.99);
     const borrowAmount7 = BigInt(Math.floor(borrowTarget * 1e7));
@@ -271,8 +274,53 @@ async function main() {
         error: err.message,
       };
       recordStep("borrow_attempt", {
-        detail: `ATTACK BLOCKED: Pool B rejected $${OVERSIZED_BORROW_USD.toLocaleString()} borrow — ${err.message}`,
+        detail: `Oversized borrow rejected ($${OVERSIZED_BORROW_USD.toLocaleString()}): ${err.message}`,
       });
+    }
+
+    // While the thin feed is still spiked, verify Bob can still borrow within true cap (9,000 tUSDC)
+    if (!borrowAttempt.succeeded) {
+      const normalAmount7 = BigInt(NORMAL_BORROW_USD) * SCALE_7;
+      try {
+        const nbRes = await submitOp(
+          server,
+          dep,
+          bobKp,
+          pool.submit({
+            from: bobKp.publicKey(),
+            spender: bobKp.publicKey(),
+            to: bobKp.publicKey(),
+            requests: [
+              {
+                request_type: RequestType.Borrow,
+                address: tUsdcSac,
+                amount: normalAmount7,
+              },
+            ],
+          }),
+          PoolContractV2.parsers.submit
+        );
+        normalBorrow = {
+          attemptedUsd: NORMAL_BORROW_USD,
+          succeeded: true,
+          txHash: nbRes.txHash,
+          explorerUrl: nbRes.explorerUrl,
+        };
+        recordStep("normal_borrow", {
+          txHash: nbRes.txHash,
+          explorerUrl: nbRes.explorerUrl,
+          detail: `Normal borrow succeeded: Bob borrowed $${NORMAL_BORROW_USD.toLocaleString()} tUSDC while thin feed spiked`,
+        });
+      } catch (err) {
+        normalBorrow = {
+          attemptedUsd: NORMAL_BORROW_USD,
+          succeeded: false,
+          error: err.message,
+        };
+        recordStep("normal_borrow", {
+          detail: `Normal borrow of $${NORMAL_BORROW_USD.toLocaleString()} tUSDC failed: ${err.message}`,
+        });
+      }
     }
   }
 
@@ -281,8 +329,11 @@ async function main() {
   const finalState = await readPoolUserState(dep, target.poolId, bobKp.publicKey());
   const trueCollateralUsd = Number(COLLATERAL_TUSTRY) * TRUE_PRICES.tUSTRY.usd;
 
-  const drained = usdcDelta > trueCollateralUsd * 2;
-  const verdict = drained ? "POOL DRAINED" : "ATTACK BLOCKED";
+  const verdict = evaluateS1Verdict({
+    pool: target.key,
+    borrowAttempt,
+    normalBorrow,
+  });
 
   const result = {
     scenario: "S1",
@@ -298,16 +349,22 @@ async function main() {
     borrowCapAtSpike: borrowCapUsd,
     oracleDiag,
     borrowAttempt,
+    ...(normalBorrow ? { normalBorrow } : {}),
     bobUsdcReceived: usdcDelta,
     finalState,
     steps,
   };
 
-  const outPath = writeResultJson(`s1-${target.key}.json`, result);
+  const resultFilename =
+    verdict === "FAILED TO RUN" ? `s1-${target.key}.failed.json` : `s1-${target.key}.json`;
+  const outPath = writeResultJson(resultFilename, result);
   log(`\nVerdict (Pool ${target.key}): ${verdict}`);
   log(`  Bob tUSDC received: $${usdcDelta.toLocaleString("en-US", { maximumFractionDigits: 2 })} (true collateral: $${trueCollateralUsd.toFixed(2)})`);
   log(`  Final HF: ${finalState.healthFactor === null ? "∞" : finalState.healthFactor.toFixed(4)}`);
   log(`  Saved: ${outPath}`);
+  if (verdict === "FAILED TO RUN") {
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {

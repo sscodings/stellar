@@ -82,6 +82,7 @@ export interface ReplayResultJson {
   afterDropHealthFactor?: number | null;
   oraclePriceAfterDrop?: number | null;
   borrowAttempt?: { attemptedUsd: number; succeeded: boolean; txHash?: string; error?: string };
+  normalBorrow?: { attemptedUsd: number; succeeded: boolean; txHash?: string; explorerUrl?: string; error?: string };
   auctionAttempt?: { succeeded: boolean; txHash?: string; error?: string };
   steps: ReplayStep[];
 }

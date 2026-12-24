@@ -7,7 +7,9 @@ use soroban_sdk::{
 };
 
 mod blend_pool {
-    soroban_sdk::contractimport!(file = "../../../blend-utils/wasm_v2/pool.wasm");
+    // Source: https://github.com/blend-capital/blend-utils (wasm_v2/pool.wasm)
+    // Commit: b05242df30b6b6caf9d317646f754541824a5a8b | License: MIT
+    soroban_sdk::contractimport!(file = "testdata/pool.wasm");
 }
 
 #[contract]
@@ -92,11 +94,13 @@ const XLM_CRASH_14: i128 = 8_500_000_000_000; // $0.085
 
 struct Harness {
     env: Env,
+    owner: Address,
     keeper: Address,
     other: Address,
     xlm: Address,
     usdc: Address,
     oracle_id: Address,
+    pool_id: Address,
     shield_id: Address,
 }
 
@@ -106,6 +110,9 @@ impl Harness {
     }
     fn oracle(&self) -> MockOracleClient<'_> {
         MockOracleClient::new(&self.env, &self.oracle_id)
+    }
+    fn pool(&self) -> blend_pool::Client<'_> {
+        blend_pool::Client::new(&self.env, &self.pool_id)
     }
     fn usdc_token(&self) -> TokenClient<'_> {
         TokenClient::new(&self.env, &self.usdc)
@@ -230,11 +237,13 @@ fn setup(
 
     Harness {
         env,
+        owner,
         keeper,
         other,
         xlm,
         usdc,
         oracle_id,
+        pool_id,
         shield_id,
     }
 }
@@ -507,4 +516,58 @@ fn test_non_owner_calls_rejected() {
         ],
     );
     assert!(h.shield().try_repay(&h.usdc, &(100 * ONE_TOKEN)).is_err());
+}
+
+#[test]
+fn test_defend_deletes_open_liquidation_auction() {
+    let h = setup(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        3_000 * ONE_TOKEN,
+    );
+
+    // Drop XLM to $0.0649 (-45%) -> HF = 4867.5 / 5000 = 0.9735 < 1.0
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(6_490_000_000_000));
+    assert_eq!(h.shield().health(), Some(9_735_000));
+
+    // Keeper opens a 50% liquidation auction against the Shield
+    h.pool().new_auction(
+        &0u32,
+        &h.shield_id,
+        &soroban_sdk::vec![&h.env, h.usdc.clone()],
+        &soroban_sdk::vec![&h.env, h.xlm.clone()],
+        &50u32,
+    );
+    assert!(h.pool().try_get_auction(&0u32, &h.shield_id).is_ok());
+
+    // defend() must Repay + DeleteLiquidationAuction together without #1212
+    let res = h.shield().defend(&h.keeper);
+    assert!(res.repaid > 0);
+    assert!(res.hf_after.unwrap() >= 16_000_000);
+    assert!(h.pool().try_get_auction(&0u32, &h.shield_id).is_err());
+}
+
+#[test]
+fn test_owner_repay_above_debt_refunds_excess_without_touching_reserve() {
+    let reserve_amt = 1_500 * ONE_TOKEN;
+    let h = setup(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        reserve_amt,
+    );
+
+    let owner_before = h.usdc_token().balance(&h.owner);
+
+    // Owner repays 7,000 USDC when debt is only 5,000 USDC
+    h.shield().repay(&h.usdc, &(7_000 * ONE_TOKEN));
+
+    assert_eq!(h.shield().health(), None);
+    assert_eq!(h.shield().get_reserve(), reserve_amt);
+    assert_eq!(h.usdc_token().balance(&h.shield_id), reserve_amt);
+    assert_eq!(h.usdc_token().balance(&h.owner), owner_before - 5_000 * ONE_TOKEN);
 }

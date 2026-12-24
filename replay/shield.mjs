@@ -8,6 +8,7 @@ import {
   Operation,
   StrKey,
   hash,
+  scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
 import {
@@ -213,11 +214,29 @@ async function main() {
     "defend",
     Address.fromString(bobKp.publicKey()).toScVal()
   );
+  const defendOutput = defendRes.rawReturnValue
+    ? scValToNative(defendRes.rawReturnValue)
+    : null;
+  const repaid =
+    defendOutput?.repaid !== undefined ? Number(defendOutput.repaid) / 1e7 : 0;
+  const tip =
+    defendOutput?.tip !== undefined ? Number(defendOutput.tip) / 1e7 : 0;
+
   const hfAfterDefend = await simulateView(server, bobKp.publicKey(), shieldId, "health");
+  const hfAfter = hfAfterDefend !== null ? Number(hfAfterDefend) / 1e7 : null;
+
+  if (!(repaid > 0) || hfAfter === null || hfAfter < 1.59) {
+    throw new Error(
+      `defend validation failed (repaid=${repaid}, hfAfter=${hfAfter})`
+    );
+  }
+
   recordStep("defend", {
     txHash: defendRes.txHash,
     explorerUrl: defendRes.explorerUrl,
-    detail: `Keeper Bob defended Shield position (HF ${Number(hfBeforeDefend) / 1e7} -> ${Number(hfAfterDefend) / 1e7})`,
+    repaid,
+    tip,
+    detail: `Keeper Bob defended Shield position (repaid=${repaid.toFixed(2)} tUSDC, tip=${tip.toFixed(2)} tUSDC, HF ${Number(hfBeforeDefend) / 1e7} -> ${hfAfter})`,
   });
 
   const result = {
@@ -230,9 +249,11 @@ async function main() {
     owner: aliceKp.publicKey(),
     keeper: bobKp.publicKey(),
     ranAt: new Date().toISOString(),
+    repaid,
+    tip,
     hfInitial: hfInitial !== null ? Number(hfInitial) / 1e7 : null,
     hfBeforeDefend: hfBeforeDefend !== null ? Number(hfBeforeDefend) / 1e7 : null,
-    hfAfterDefend: hfAfterDefend !== null ? Number(hfAfterDefend) / 1e7 : null,
+    hfAfterDefend: hfAfter,
     steps,
   };
 

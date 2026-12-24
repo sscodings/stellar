@@ -19,6 +19,7 @@ pub const REQ_SUPPLY_COLLATERAL: u32 = 2;
 pub const REQ_WITHDRAW_COLLATERAL: u32 = 3;
 pub const REQ_BORROW: u32 = 4;
 pub const REQ_REPAY: u32 = 5;
+pub const REQ_DELETE_LIQUIDATION_AUCTION: u32 = 9;
 
 /// SEP-40 Asset enum (XDR-compatible with Reflector, Bulwark, and Blend).
 #[contracttype]
@@ -266,8 +267,10 @@ impl ShieldAccount {
         }
         let cfg = Self::require_owner(&env)?;
         let shield = env.current_contract_address();
-        TokenClient::new(&env, &asset).transfer(&cfg.owner, &shield, &amount);
-        Ok(Self::pool_submit(
+        let token = TokenClient::new(&env, &asset);
+        let bal_before = token.balance(&shield);
+        token.transfer(&cfg.owner, &shield, &amount);
+        let positions = Self::pool_submit(
             &env,
             &cfg.pool,
             &shield,
@@ -276,7 +279,12 @@ impl ShieldAccount {
             REQ_REPAY,
             &asset,
             amount,
-        ))
+        );
+        let bal_after = token.balance(&shield);
+        if bal_after > bal_before {
+            token.transfer(&shield, &cfg.owner, &(bal_after - bal_before));
+        }
+        Ok(positions)
     }
 
     pub fn withdraw_collateral(env: Env, asset: Address, amount: i128) -> Result<Positions, Error> {
@@ -467,16 +475,23 @@ impl ShieldAccount {
             .set(&DataKey::Reserve, &(reserve - total_spend));
 
         // Repay-only path: send funds only to the pool (Repay) and keeper's tip.
-        Self::pool_submit(
+        // If an open liquidation auction exists on the Shield, delete it in the same submit().
+        let mut requests = vec![
             &env,
-            &cfg.pool,
-            &shield,
-            &shield,
-            &shield,
-            REQ_REPAY,
-            &cfg.repay_asset,
-            repay,
-        );
+            Request {
+                request_type: REQ_REPAY,
+                address: cfg.repay_asset.clone(),
+                amount: repay,
+            },
+        ];
+        if Self::has_open_liquidation_auction(&env, &cfg.pool, &shield) {
+            requests.push_back(Request {
+                request_type: REQ_DELETE_LIQUIDATION_AUCTION,
+                address: cfg.repay_asset.clone(),
+                amount: 0,
+            });
+        }
+        Self::pool_submit_requests(&env, &cfg.pool, &shield, &shield, &shield, requests);
 
         if tip > 0 {
             token.transfer(&shield, &keeper, &tip);
@@ -532,6 +547,16 @@ impl ShieldAccount {
         Ok(())
     }
 
+    fn has_open_liquidation_auction(env: &Env, pool: &Address, user: &Address) -> bool {
+        let args: Vec<Val> = vec![env, 0u32.into_val(env), user.into_val(env)];
+        let res = env.try_invoke_contract::<Val, soroban_sdk::Error>(
+            pool,
+            &Symbol::new(env, "get_auction"),
+            args,
+        );
+        matches!(res, Ok(Ok(_)))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn pool_submit(
         env: &Env,
@@ -551,6 +576,17 @@ impl ShieldAccount {
                 amount,
             },
         ];
+        Self::pool_submit_requests(env, pool, from, spender, to, requests)
+    }
+
+    fn pool_submit_requests(
+        env: &Env,
+        pool: &Address,
+        from: &Address,
+        spender: &Address,
+        to: &Address,
+        requests: Vec<Request>,
+    ) -> Positions {
         let args: Vec<Val> = vec![
             env,
             from.into_val(env),
@@ -561,18 +597,21 @@ impl ShieldAccount {
         // The pool pulls these tokens with `token.transfer(shield, pool, amount)`.
         // That call is made by the pool, not by this contract, so it has to be
         // authorized explicitly.
-        if request_type == REQ_SUPPLY_COLLATERAL || request_type == REQ_REPAY {
-            env.authorize_as_current_contract(vec![
-                env,
-                InvokerContractAuthEntry::Contract(SubContractInvocation {
+        let mut auth_entries: Vec<InvokerContractAuthEntry> = vec![env];
+        for req in requests.iter() {
+            if req.request_type == REQ_SUPPLY_COLLATERAL || req.request_type == REQ_REPAY {
+                auth_entries.push_back(InvokerContractAuthEntry::Contract(SubContractInvocation {
                     context: ContractContext {
-                        contract: asset.clone(),
+                        contract: req.address,
                         fn_name: symbol_short!("transfer"),
-                        args: (spender.clone(), pool.clone(), amount).into_val(env),
+                        args: (spender.clone(), pool.clone(), req.amount).into_val(env),
                     },
                     sub_invocations: vec![env],
-                }),
-            ]);
+                }));
+            }
+        }
+        if !auth_entries.is_empty() {
+            env.authorize_as_current_contract(auth_entries);
         }
         env.invoke_contract(pool, &symbol_short!("submit"), args)
     }

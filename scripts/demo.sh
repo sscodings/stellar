@@ -30,6 +30,19 @@ if ! curl -sS --max-time 8 -X POST -H "Content-Type: application/json" \
 fi
 echo "OK: node $(node -v), stellar $(stellar --version | head -n 1), RPC healthy."
 
+RUN_START_MS="$(node -e 'console.log(Date.now())')"
+echo ""
+echo "=== 1a. Clearing previous S1-S4 result files ==="
+rm -f replay/results/s1-A.json \
+      replay/results/s1-B.json \
+      replay/results/s2-A.json \
+      replay/results/s2-B.json \
+      replay/results/s3-B.json \
+      replay/results/shield.json \
+      replay/results/summary.json \
+      replay/results/summary.html
+echo "OK: Cleared stale result JSONs (run start ms: ${RUN_START_MS})."
+
 FAILED=0
 run_step() {
   local label="$1"
@@ -53,7 +66,7 @@ run_step "6. S2 Wrongful liquidation — Pool A (stock)" node replay/s2.mjs A
 run_step "7. S2 Wrongful liquidation — Pool B (Bulwark)" node replay/s2.mjs B
 run_step "8. S3 Blackout (fail-closed) — Pool B" node replay/s3.mjs
 run_step "9. S4 Honest crash (Shield defense via factory) — Pool B" node replay/shield.mjs
-run_step "10. Generate summary.json & summary.html" node replay/summary.mjs
+run_step "10. Generate summary.json & summary.html" node replay/summary.mjs --min-time "$RUN_START_MS"
 
 END_TS=$(date +%s)
 ELAPSED=$((END_TS - START_TS))

@@ -20,7 +20,7 @@ const TRIGGER_HF_7 = 13_000_000n; // 1.30
 const TARGET_HF_7 = 16_000_000n; // 1.60
 const MAX_REPAY_7 = 5_000n * SCALE_7;
 const TIP_BPS = 50; // 0.50%
-const DAILY_CAP_7 = 3_000n * SCALE_7; // 3,000 tUSDC / 24h rolling cap
+const DAILY_CAP_7 = 20_000n * SCALE_7; // 20,000 tUSDC / 24h rolling cap (>= 10 demo runs)
 const CRASH_TXLM_PRICE_14 = 8_500_000_000_000n; // $0.085
 
 async function getOrCreateShield(server, dep, aliceKp, recordStep, log) {
@@ -83,7 +83,7 @@ async function getOrCreateShield(server, dep, aliceKp, recordStep, log) {
     txHash: createRes.txHash,
     explorerUrl: createRes.explorerUrl,
     shieldId,
-    detail: `Created ShieldAccount ${shieldId} via ShieldFactory (daily_cap=3,000 tUSDC)`,
+    detail: `Created ShieldAccount ${shieldId} via ShieldFactory (daily_cap=${(Number(DAILY_CAP_7) / 1e7).toLocaleString()} tUSDC)`,
   });
   return { shieldId, created: true };
 }
@@ -153,7 +153,7 @@ async function main() {
     recordStep("set_params", {
       txHash: pRes.txHash,
       explorerUrl: pRes.explorerUrl,
-      detail: "Reset Shield parameters (trigger=1.30, target=1.60, max_repay=5,000, tip=0.50%, daily_cap=3,000)",
+      detail: `Reset Shield parameters (trigger=1.30, target=1.60, max_repay=5,000, tip=0.50%, daily_cap=${(Number(DAILY_CAP_7) / 1e7).toLocaleString()})`,
     });
   }
 

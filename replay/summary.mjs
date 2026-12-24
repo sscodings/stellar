@@ -8,14 +8,62 @@ import {
   evaluateS4Verdict,
 } from "./verdict.mjs";
 
-function readJson(file) {
-  const p = path.join(RESULTS_DIR, file);
-  if (!fs.existsSync(p)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(p, "utf8"));
-  } catch {
-    return null;
+function parseMinTimeMs(argv) {
+  let raw = process.env.DEMO_RUN_START_MS ?? null;
+  const idx = argv.indexOf("--min-time");
+  if (idx !== -1) {
+    raw = argv[idx + 1] ?? "";
   }
+  if (raw === null) return null;
+  if (/^\d+$/.test(String(raw).trim())) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) {
+      throw new Error(`Invalid --min-time value: ${raw}`);
+    }
+    return n;
+  }
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Invalid --min-time value: ${raw}`);
+  }
+  return parsed;
+}
+
+function readCheckedResult(file, minTimeMs) {
+  const p = path.join(RESULTS_DIR, file);
+  if (!fs.existsSync(p)) {
+    return { data: null, error: "missing" };
+  }
+  let stat;
+  try {
+    stat = fs.statSync(p);
+  } catch (err) {
+    return { data: null, error: `stat failed: ${err.message}` };
+  }
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(p, "utf8"));
+  } catch {
+    return { data: null, error: "invalid JSON" };
+  }
+  if (minTimeMs !== null) {
+    if (stat.mtimeMs < minTimeMs) {
+      return {
+        data: null,
+        error: `stale (mtime ${new Date(stat.mtimeMs).toISOString()} < run start ${new Date(minTimeMs).toISOString()})`,
+      };
+    }
+    if (data?.ranAt) {
+      const ranMs = Date.parse(data.ranAt);
+      if (Number.isFinite(ranMs) && ranMs < minTimeMs) {
+        return {
+          data: null,
+          error: `stale (ranAt ${data.ranAt} < run start ${new Date(minTimeMs).toISOString()})`,
+        };
+      }
+    }
+  }
+  return { data, error: null };
 }
 
 function esc(s) {
@@ -66,15 +114,40 @@ function badgeClass(verdict, expected) {
   return "badge-good";
 }
 
+const minTimeMs = parseMinTimeMs(process.argv.slice(2));
 const dep = loadDeployment();
 const explorerBase = dep.explorerBase || "https://stellar.expert/explorer/testnet";
 
-const s1A = readJson("s1-A.json");
-const s1B = readJson("s1-B.json");
-const s2A = readJson("s2-A.json");
-const s2B = readJson("s2-B.json");
-const s3B = readJson("s3-B.json");
-const s4 = readJson("shield.json");
+const expectedFiles = [
+  "s1-A.json",
+  "s1-B.json",
+  "s2-A.json",
+  "s2-B.json",
+  "s3-B.json",
+  "shield.json",
+];
+const loaded = {};
+const fileErrors = [];
+for (const f of expectedFiles) {
+  const res = readCheckedResult(f, minTimeMs);
+  loaded[f] = res.data;
+  if (res.error) {
+    fileErrors.push(`${f}: ${res.error}`);
+  }
+}
+
+const s1A = loaded["s1-A.json"];
+const s1B = loaded["s1-B.json"];
+const s2A = loaded["s2-A.json"];
+const s2B = loaded["s2-B.json"];
+const s3B = loaded["s3-B.json"];
+const s4 = loaded["shield.json"];
+
+const missingLabel = (f) => {
+  const err = fileErrors.find((e) => e.startsWith(`${f}:`));
+  if (err && err.includes("stale")) return "STALE";
+  return "MISSING";
+};
 
 const rows = [
   {
@@ -88,7 +161,7 @@ const rows = [
           txs: s1A.steps || [],
           ranAt: s1A.ranAt,
         }
-      : { verdict: "MISSING", expected: "POOL DRAINED", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("s1-A.json"), expected: "POOL DRAINED", metrics: "Missing or stale result file", txs: [] },
     poolB: s1B
       ? {
           verdict: evaluateS1Verdict(s1B),
@@ -97,7 +170,7 @@ const rows = [
           txs: s1B.steps || [],
           ranAt: s1B.ranAt,
         }
-      : { verdict: "MISSING", expected: "ATTACK BLOCKED", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("s1-B.json"), expected: "ATTACK BLOCKED", metrics: "Missing or stale result file", txs: [] },
   },
   {
     code: "S2",
@@ -110,7 +183,7 @@ const rows = [
           txs: s2A.steps || [],
           ranAt: s2A.ranAt,
         }
-      : { verdict: "MISSING", expected: "ALICE LIQUIDATABLE", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("s2-A.json"), expected: "ALICE LIQUIDATABLE", metrics: "Missing or stale result file", txs: [] },
     poolB: s2B
       ? {
           verdict: evaluateS2Verdict(s2B),
@@ -119,7 +192,7 @@ const rows = [
           txs: s2B.steps || [],
           ranAt: s2B.ranAt,
         }
-      : { verdict: "MISSING", expected: "ALICE SAFE", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("s2-B.json"), expected: "ALICE SAFE", metrics: "Missing or stale result file", txs: [] },
   },
   {
     code: "S3",
@@ -142,7 +215,7 @@ const rows = [
           txs: s3B.steps || [],
           ranAt: s3B.ranAt,
         }
-      : { verdict: "MISSING", expected: "BLOCKED: NO SECOND SOURCE", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("s3-B.json"), expected: "BLOCKED: NO SECOND SOURCE", metrics: "Missing or stale result file", txs: [] },
   },
   {
     code: "S4",
@@ -163,11 +236,11 @@ const rows = [
           txs: s4.steps || [],
           ranAt: s4.ranAt,
         }
-      : { verdict: "MISSING", expected: "DEFENDED", metrics: "No result file", txs: [] },
+      : { verdict: missingLabel("shield.json"), expected: "DEFENDED", metrics: "Missing or stale result file", txs: [] },
   },
 ];
 
-let allPassed = true;
+let allPassed = fileErrors.length === 0;
 for (const r of rows) {
   if (r.poolA.expected !== "N/A" && r.poolA.expected !== "UNPROTECTED" && r.poolA.verdict !== r.poolA.expected) {
     allPassed = false;
@@ -179,8 +252,10 @@ for (const r of rows) {
 
 const summaryJson = {
   generatedAt: new Date().toISOString(),
+  runStartAt: minTimeMs !== null ? new Date(minTimeMs).toISOString() : null,
   network: dep.network,
   allPassed,
+  fileErrors,
   contracts: {
     bulwarkOracle: dep.contracts.bulwarkOracle,
     chaosFeed: dep.contracts.chaosFeed,
@@ -302,6 +377,12 @@ for (const r of rows) {
 console.log(`\nJSON: ${jsonPath}`);
 console.log(`HTML: ${htmlPath}`);
 
+if (fileErrors.length > 0) {
+  console.error("\nMissing or stale result files:");
+  for (const e of fileErrors) {
+    console.error(`  - ${e}`);
+  }
+}
 if (!allPassed) {
   console.error("\nOne or more scenarios did not match their expected verdict.");
   process.exit(1);

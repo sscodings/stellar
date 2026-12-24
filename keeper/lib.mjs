@@ -14,6 +14,23 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import {
+  getRetryCount,
+  isRetryableError,
+  pollTransaction,
+  resetRetryCount,
+  sendAndConfirmSorobanTx,
+  withRetry,
+} from "../replay/retry.mjs";
+
+export {
+  getRetryCount,
+  isRetryableError,
+  pollTransaction,
+  resetRetryCount,
+  sendAndConfirmSorobanTx,
+  withRetry,
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEPLOYMENT_PATH = path.resolve(__dirname, "../deployments/testnet.json");
@@ -84,6 +101,10 @@ export function formatPrice14(val, dp = 6) {
 export const TIER_NAMES = ["GREEN", "AMBER", "RED"];
 export const STATUS_NAMES = ["used", "stale", "outlier", "unavailable"];
 
+export async function getLatestLedger(server) {
+  return withRetry(() => server.getLatestLedger(), { label: "getLatestLedger" });
+}
+
 /**
  * Read-only Soroban RPC simulation using the proven `new Account(pubkey, "0")` pattern.
  */
@@ -96,7 +117,9 @@ export async function simulateView(server, pubkey, contractId, method, ...args) 
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await withRetry(() => server.simulateTransaction(tx), {
+    label: `simulateView(${method})`,
+  });
   if (rpc.Api.isSimulationError(sim)) {
     throw new Error(`Simulation failed for ${method}: ${sim.error}`);
   }
@@ -156,7 +179,9 @@ export async function readBulwarkAsset(server, deployment, assetScVal) {
 }
 
 export async function submitContractCall(server, deployment, keypair, contractId, method, ...args) {
-  const account = await server.getAccount(keypair.publicKey());
+  const account = await withRetry(() => server.getAccount(keypair.publicKey()), {
+    label: "getAccount",
+  });
   const tx = new TransactionBuilder(account, {
     fee: "1000000",
     networkPassphrase: deployment.networkPassphrase || Networks.TESTNET,
@@ -165,24 +190,11 @@ export async function submitContractCall(server, deployment, keypair, contractId
     .setTimeout(60)
     .build();
 
-  const prepared = await server.prepareTransaction(tx);
+  const prepared = await withRetry(() => server.prepareTransaction(tx), {
+    label: `prepareTransaction(${method})`,
+  });
   prepared.sign(keypair);
-  const sendRes = await server.sendTransaction(prepared);
-  if (sendRes.status === "ERROR") {
-    throw new Error(`sendTransaction ERROR: ${JSON.stringify(sendRes.errorResult)}`);
-  }
-
-  const hash = sendRes.hash;
-  let result = await server.getTransaction(hash);
-  let tries = 0;
-  while (result.status === "NOT_FOUND" && tries < 40) {
-    await new Promise((r) => setTimeout(r, 1500));
-    result = await server.getTransaction(hash);
-    tries += 1;
-  }
-  if (result.status !== "SUCCESS") {
-    throw new Error(`Transaction ${hash} did not succeed: ${result.status}`);
-  }
+  const { hash } = await sendAndConfirmSorobanTx(server, prepared);
   return hash;
 }
 

@@ -20,6 +20,23 @@ import {
   PoolV2,
   PositionsEstimate,
 } from "@blend-capital/blend-sdk";
+import {
+  getRetryCount,
+  isRetryableError,
+  pollTransaction,
+  resetRetryCount,
+  sendAndConfirmSorobanTx,
+  withRetry,
+} from "./retry.mjs";
+
+export {
+  getRetryCount,
+  isRetryableError,
+  pollTransaction,
+  resetRetryCount,
+  sendAndConfirmSorobanTx,
+  withRetry,
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, "..");
@@ -121,6 +138,10 @@ export function formatAmount7(val, dp = 2) {
   return `${neg ? "-" : ""}${whole.toLocaleString("en-US")}${dp > 0 ? `.${frac}` : ""}`;
 }
 
+export async function getLatestLedger(server) {
+  return withRetry(() => server.getLatestLedger(), { label: "getLatestLedger" });
+}
+
 export async function simulateView(server, pubkey, contractId, method, ...args) {
   const acct = new Account(pubkey, "0");
   const tx = new TransactionBuilder(acct, {
@@ -130,7 +151,9 @@ export async function simulateView(server, pubkey, contractId, method, ...args) 
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await withRetry(() => server.simulateTransaction(tx), {
+    label: `simulateView(${method})`,
+  });
   if (rpc.Api.isSimulationError(sim)) {
     throw new Error(`Simulation error (${method}): ${sim.error}`);
   }
@@ -149,70 +172,48 @@ export async function simulateOp(server, pubkey, opXdrBase64, passphrase = Netwo
     .addOperation(xdr.Operation.fromXDR(opXdrBase64, "base64"))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
-  return sim;
+  return withRetry(() => server.simulateTransaction(tx), { label: "simulateOp" });
 }
 
 /**
- * Submit a single Soroban operation (XDR base64) with automatic retry on transient NOT_FOUND.
+ * Submit a single Soroban operation (XDR base64) using retrying reads/simulation
+ * and safe confirmation lookup (never blindly resubmits a tx that may have landed).
  */
 export async function submitOp(server, deployment, keypair, opXdrBase64, parser = undefined, extraSigners = []) {
   const passphrase = deployment.networkPassphrase || Networks.TESTNET;
   const op = xdr.Operation.fromXDR(opXdrBase64, "base64");
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const account = await server.getAccount(keypair.publicKey());
-    const tx = new TransactionBuilder(account, {
-      fee: "2000000",
-      networkPassphrase: passphrase,
-    })
-      .addOperation(op)
-      .setTimeout(60)
-      .build();
+  const account = await withRetry(() => server.getAccount(keypair.publicKey()), {
+    label: "getAccount",
+  });
+  const tx = new TransactionBuilder(account, {
+    fee: "2000000",
+    networkPassphrase: passphrase,
+  })
+    .addOperation(op)
+    .setTimeout(60)
+    .build();
 
-    const sim = await server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) {
-      throw new Error(`Simulation failed: ${sim.error}`);
-    }
-
-    const prepared = rpc.assembleTransaction(tx, sim).build();
-    prepared.sign(keypair, ...extraSigners);
-
-    const sendRes = await server.sendTransaction(prepared);
-    if (sendRes.status === "ERROR") {
-      throw new Error(`sendTransaction ERROR: ${JSON.stringify(sendRes.errorResult)}`);
-    }
-
-    const hash = sendRes.hash;
-    let res = await server.getTransaction(hash);
-    let tries = 0;
-    while (res.status === "NOT_FOUND" && tries < 45) {
-      await new Promise((r) => setTimeout(r, 1500));
-      res = await server.getTransaction(hash);
-      tries += 1;
-    }
-
-    if (res.status === "SUCCESS") {
-      const retval = res.returnValue ? res.returnValue.toXDR("base64") : undefined;
-      return {
-        txHash: hash,
-        explorerUrl: `${deployment.explorerBase}/tx/${hash}`,
-        value: parser && retval ? parser(retval) : retval,
-        rawReturnValue: res.returnValue,
-        ledger: res.ledger,
-        sim,
-      };
-    }
-
-    if (res.status === "FAILED") {
-      throw new Error(`Transaction ${hash} FAILED: ${JSON.stringify(res.resultXdr?.toXDR?.("base64") || res.status)}`);
-    }
-
-    if (attempt === 2) {
-      throw new Error(`Transaction ${hash} did not confirm: ${res.status}`);
-    }
-    console.warn(`Retrying after transient ${res.status} on ${hash}...`);
+  const sim = await withRetry(() => server.simulateTransaction(tx), {
+    label: "simulateTransaction",
+  });
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(`Simulation failed: ${sim.error}`);
   }
+
+  const prepared = rpc.assembleTransaction(tx, sim).build();
+  prepared.sign(keypair, ...extraSigners);
+
+  const { hash, res } = await sendAndConfirmSorobanTx(server, prepared);
+  const retval = res.returnValue ? res.returnValue.toXDR("base64") : undefined;
+  return {
+    txHash: hash,
+    explorerUrl: `${deployment.explorerBase}/tx/${hash}`,
+    value: parser && retval ? parser(retval) : retval,
+    rawReturnValue: res.returnValue,
+    ledger: res.ledger,
+    sim,
+  };
 }
 
 export async function submitContractCall(server, deployment, keypair, contractId, method, ...args) {
@@ -353,9 +354,9 @@ export async function refreshReferenceFeeds(server, deployment, adminKp, log = c
  */
 export async function readPoolUserState(deployment, poolId, userPubkey) {
   const network = getBlendNetwork(deployment);
-  const pool = await PoolV2.load(network, poolId);
-  const oracle = await pool.loadOracle();
-  const user = await pool.loadUser(userPubkey);
+  const pool = await withRetry(() => PoolV2.load(network, poolId), { label: "PoolV2.load" });
+  const oracle = await withRetry(() => pool.loadOracle(), { label: "pool.loadOracle" });
+  const user = await withRetry(() => pool.loadUser(userPubkey), { label: "pool.loadUser" });
   const est = PositionsEstimate.build(pool, oracle, user.positions);
   const hf =
     est.totalEffectiveLiabilities === 0
@@ -424,7 +425,8 @@ export async function hasOpenLiquidationAuction(server, poolId, userPubkey) {
       Address.fromString(userPubkey).toScVal()
     );
     return Boolean(data);
-  } catch {
+  } catch (err) {
+    if (isRetryableError(err)) throw err;
     return false;
   }
 }
@@ -437,7 +439,9 @@ export function writeResultJson(filename, data) {
 }
 
 export async function sendClassicOp(horizon, keypair, op, passphrase = Networks.TESTNET) {
-  const account = await horizon.loadAccount(keypair.publicKey());
+  const account = await withRetry(() => horizon.loadAccount(keypair.publicKey()), {
+    label: "horizon.loadAccount",
+  });
   const tx = new TransactionBuilder(account, {
     fee: BASE_FEE,
     networkPassphrase: passphrase,
@@ -446,7 +450,28 @@ export async function sendClassicOp(horizon, keypair, op, passphrase = Networks.
     .setTimeout(60)
     .build();
   tx.sign(keypair);
-  return horizon.submitTransaction(tx);
+  const expectedHash = tx.hash().toString("hex");
+  try {
+    return await horizon.submitTransaction(tx);
+  } catch (err) {
+    if (!isRetryableError(err)) throw err;
+    // Check whether the transaction actually landed before failing.
+    try {
+      const existing = await withRetry(
+        () => horizon.transactions().transaction(expectedHash).call(),
+        { label: `horizon.getTransaction(${expectedHash.slice(0, 8)})`, maxAttempts: 3 }
+      );
+      if (existing && existing.successful === true) {
+        return existing;
+      }
+      if (existing && existing.successful === false) {
+        throw new Error(`Horizon transaction ${expectedHash} FAILED on-chain`);
+      }
+    } catch (lookupErr) {
+      if (lookupErr.message?.includes("FAILED on-chain")) throw lookupErr;
+    }
+    throw err;
+  }
 }
 
 export function getPoolIdForArg(deployment, poolArg) {

@@ -4,6 +4,7 @@ import {
   loadDeployment,
   loadKeypair,
   sendClassicOp,
+  withRetry,
 } from "./lib.mjs";
 
 const dep = loadDeployment();
@@ -14,7 +15,9 @@ const bobKp = loadKeypair("bob");
 
 async function topUp(targetKp, label, code, minBalance) {
   const asset = new Asset(code, issuerKp.publicKey());
-  const acct = await horizon.loadAccount(targetKp.publicKey());
+  const acct = await withRetry(() => horizon.loadAccount(targetKp.publicKey()), {
+    label: `horizon.loadAccount(${label})`,
+  });
   const bal = acct.balances.find(
     (b) => b.asset_code === code && b.asset_issuer === issuerKp.publicKey()
   );

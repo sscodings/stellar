@@ -114,18 +114,49 @@ function badgeClass(verdict, expected) {
   return "badge-good";
 }
 
-const minTimeMs = parseMinTimeMs(process.argv.slice(2));
+function parseOnlySet(argv) {
+  let raw = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--only") {
+      raw = argv[i + 1] ?? "";
+      break;
+    }
+    if (argv[i].startsWith("--only=")) {
+      raw = argv[i].slice("--only=".length);
+      break;
+    }
+  }
+  if (raw === null) return new Set(["S1", "S2", "S3", "S4"]);
+  const allowed = new Set(["S1", "S2", "S3", "S4"]);
+  const tokens = raw
+    .split(",")
+    .map((t) => t.trim().toUpperCase())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    throw new Error(`Invalid --only value: "${raw}". Expected comma-separated S1,S2,S3,S4.`);
+  }
+  for (const t of tokens) {
+    if (!allowed.has(t)) {
+      throw new Error(`Invalid scenario "${t}" in --only. Expected S1,S2,S3,S4.`);
+    }
+  }
+  return new Set(tokens);
+}
+
+const SCENARIO_FILES = {
+  S1: ["s1-A.json", "s1-B.json"],
+  S2: ["s2-A.json", "s2-B.json"],
+  S3: ["s3-B.json"],
+  S4: ["shield.json"],
+};
+
+const argv = process.argv.slice(2);
+const minTimeMs = parseMinTimeMs(argv);
+const selectedScenarios = parseOnlySet(argv);
 const dep = loadDeployment();
 const explorerBase = dep.explorerBase || "https://stellar.expert/explorer/testnet";
 
-const expectedFiles = [
-  "s1-A.json",
-  "s1-B.json",
-  "s2-A.json",
-  "s2-B.json",
-  "s3-B.json",
-  "shield.json",
-];
+const expectedFiles = [...selectedScenarios].flatMap((code) => SCENARIO_FILES[code] || []);
 const loaded = {};
 const fileErrors = [];
 for (const f of expectedFiles) {
@@ -238,7 +269,7 @@ const rows = [
         }
       : { verdict: missingLabel("shield.json"), expected: "DEFENDED", metrics: "Missing or stale result file", txs: [] },
   },
-];
+].filter((r) => selectedScenarios.has(r.code));
 
 let allPassed = fileErrors.length === 0;
 for (const r of rows) {
@@ -253,6 +284,7 @@ for (const r of rows) {
 const summaryJson = {
   generatedAt: new Date().toISOString(),
   runStartAt: minTimeMs !== null ? new Date(minTimeMs).toISOString() : null,
+  selectedScenarios: [...selectedScenarios],
   network: dep.network,
   allPassed,
   fileErrors,

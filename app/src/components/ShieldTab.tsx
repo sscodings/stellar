@@ -9,6 +9,7 @@ import {
   fetchShieldReserveSafety,
   getExtendedDeployment,
 } from "../replay";
+import { BUNDLED_SHIELD } from "../bundledResults";
 
 const CHAOS_SERVER_URL =
   import.meta.env.VITE_CHAOS_SERVER_URL || "http://127.0.0.1:8787";
@@ -39,7 +40,7 @@ function shieldBadge(
     return { label: "FAILED TO RUN", cls: "verdict-failed" };
   }
   if (!shield) {
-    return { label: "Not run", cls: "verdict-none" };
+    return { label: "No saved run", cls: "verdict-none" };
   }
   if (shield.verdict === "PENDING KEEPER") {
     return { label: "PENDING KEEPER", cls: "verdict-none" };
@@ -55,7 +56,7 @@ function shieldBadge(
 }
 
 export function ShieldTab() {
-  const [shield, setShield] = useState<ShieldResultJson | null>(null);
+  const [shield, setShield] = useState<ShieldResultJson | null>(BUNDLED_SHIELD);
   const [factoryShields, setFactoryShields] = useState<FactoryShieldSummary[]>([]);
   const [job, setJob] = useState<ReplayJobStatus>({
     running: false,
@@ -76,13 +77,21 @@ export function ShieldTab() {
       const fList = await fetchFactoryShields();
       if (mountedRef.current) setFactoryShields(fList);
 
+      if (BUNDLED_SHIELD?.shieldId && BUNDLED_SHIELD?.poolId) {
+        const safety = await fetchShieldReserveSafety(
+          BUNDLED_SHIELD.shieldId,
+          BUNDLED_SHIELD.poolId
+        );
+        if (mountedRef.current) setReserveSafety(safety);
+      }
+
       const res = await fetch(`${CHAOS_SERVER_URL}/replay/results`, {
         signal: AbortSignal.timeout(3000),
       });
       if (!res.ok) return;
       const data = await res.json();
       if (mountedRef.current && data.ok) {
-        const s: ShieldResultJson | null = data.shield ?? null;
+        const s: ShieldResultJson | null = data.shield ?? BUNDLED_SHIELD;
         setShield(s);
         setServerOnline(true);
         if (s?.shieldId && s?.poolId) {
@@ -191,14 +200,16 @@ export function ShieldTab() {
         </div>
 
         <div className="replay-btn-row">
-          <button
-            className="btn-attack safe"
-            disabled={job.running || serverOnline === false}
-            onClick={runShield}
-          >
-            Run S4 (Shield)
-            <span>Factory Shield, crash tXLM to $0.085 &amp; defend</span>
-          </button>
+          {serverOnline === true && (
+            <button
+              className="btn-attack safe"
+              disabled={job.running}
+              onClick={runShield}
+            >
+              Run S4 (Shield)
+              <span>Factory Shield, crash tXLM to $0.085 &amp; defend</span>
+            </button>
+          )}
           <button className="btn-ghost small" onClick={refreshResult}>
             Refresh
           </button>

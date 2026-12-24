@@ -1,0 +1,127 @@
+{
+  "scenario": "S3",
+  "name": "Blackout (fail-closed)",
+  "pool": "B",
+  "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
+  "oracle": "bulwark_oracle",
+  "ranAt": "2026-12-24T16:26:32.211Z",
+  "verdict": "BLOCKED: NO SECOND SOURCE",
+  "note": "Honest users cannot borrow while Bulwark is RED (fail-closed).",
+  "trueCollateralUsd": 13783.18,
+  "lastprice": null,
+  "oracleDiag": {
+    "tier": 2,
+    "tierName": "RED",
+    "lastprice": null,
+    "quotes": [
+      {
+        "sourceIndex": 0,
+        "priceUsd": 107,
+        "timestampS": 1798129584,
+        "status": 0,
+        "statusName": "used"
+      },
+      {
+        "sourceIndex": 1,
+        "priceUsd": 0,
+        "timestampS": 0,
+        "status": 3,
+        "statusName": "unavailable"
+      },
+      {
+        "sourceIndex": 2,
+        "priceUsd": 0,
+        "timestampS": 0,
+        "status": 3,
+        "statusName": "unavailable"
+      }
+    ]
+  },
+  "borrowAttempt": {
+    "attemptedUsd": 939141,
+    "succeeded": false,
+    "error": "Simulation failed: HostError: Error(WasmVm, InvalidAction)"
+  },
+  "steps": [
+    {
+      "ts": "2026-12-24T16:25:50.115Z",
+      "label": "reset_feeds",
+      "txCount": 1,
+      "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices"
+    },
+    {
+      "ts": "2026-12-24T16:25:54.789Z",
+      "label": "cleanup_prior_bob",
+      "txHash": "bb633e6aefce3e115c119b947b8ad761d972ce355fcf4c5072f3997a474c19d0",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/bb633e6aefce3e115c119b947b8ad761d972ce355fcf4c5072f3997a474c19d0",
+      "detail": "Cleared prior bob position on Pool B"
+    },
+    {
+      "ts": "2026-12-24T16:25:59.716Z",
+      "label": "supply_collateral",
+      "txHash": "374c0807742342326b95174bc02ba6f7fb8865059317c178eed25dbe692f5db8",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/374c0807742342326b95174bc02ba6f7fb8865059317c178eed25dbe692f5db8",
+      "detail": "Bob supplied 13,003 tUSTRY"
+    },
+    {
+      "ts": "2026-12-24T16:26:20.428Z",
+      "label": "clear_reference_feeds",
+      "txHash": "d4978f582d6ca9ec88f2626a8bdd049abbecac199a0932eabbe58a102abeff18",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/d4978f582d6ca9ec88f2626a8bdd049abbecac199a0932eabbe58a102abeff18",
+      "clear1": {
+        "otherTx": "14b151172e27d501c26a8d663ec859007ccd94a8c2f85ca678496d56187b43f6",
+        "stellarTx": "8a22ee94e4e66b264bc944d5d5258ffb5e9484f098b095de6c44d76c411ae5a3"
+      },
+      "clear2": {
+        "otherTx": "d4978f582d6ca9ec88f2626a8bdd049abbecac199a0932eabbe58a102abeff18",
+        "stellarTx": "58a884c5f79a6c84c5a6952a6b5fa55b3c2b6cb858bb7a3c266c9b27b72108ae"
+      },
+      "detail": "Cleared tUSTRY on ref_feed_1 and ref_feed_2 (only chaos_feed remains)"
+    },
+    {
+      "ts": "2026-12-24T16:26:30.772Z",
+      "label": "spike_thin_feed",
+      "txHash": "511a6b83b9cef0c447ca69d4997e375e254bd7615b8ed515cd830506e034d524",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/511a6b83b9cef0c447ca69d4997e375e254bd7615b8ed515cd830506e034d524",
+      "detail": "Spiked sole remaining feed chaos_feed tUSTRY to $107.00"
+    },
+    {
+      "ts": "2026-12-24T16:26:31.236Z",
+      "label": "inspect_bulwark_red",
+      "oracleDiag": {
+        "tier": 2,
+        "tierName": "RED",
+        "lastprice": null,
+        "quotes": [
+          {
+            "sourceIndex": 0,
+            "priceUsd": 107,
+            "timestampS": 1798129584,
+            "status": 0,
+            "statusName": "used"
+          },
+          {
+            "sourceIndex": 1,
+            "priceUsd": 0,
+            "timestampS": 0,
+            "status": 3,
+            "statusName": "unavailable"
+          },
+          {
+            "sourceIndex": 2,
+            "priceUsd": 0,
+            "timestampS": 0,
+            "status": 3,
+            "statusName": "unavailable"
+          }
+        ]
+      },
+      "detail": "Bulwark tier=RED, lastprice=None"
+    },
+    {
+      "ts": "2026-12-24T16:26:32.210Z",
+      "label": "borrow_attempt",
+      "detail": "Borrow rejected while RED: Simulation failed: HostError: Error(WasmVm, InvalidAction)"
+    }
+  ]
+}

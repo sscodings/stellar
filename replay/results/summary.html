@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Bulwark Demo Summary — Stellar Testnet</title>
+<style>
+  :root { --bg:#0b0f14; --card:#121821; --line:#243144; --text:#e8eef6; --muted:#91a3b8; --green:#10b981; --red:#ef4444; --amber:#f59e0b; --blue:#38bdf8; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px 18px 48px; background:var(--bg); color:var(--text); font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .wrap { max-width:1160px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:26px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:13px; }
+  .status-pill { display:inline-block; padding:4px 10px; border-radius:999px; font-weight:700; font-size:12px; letter-spacing:.04em; }
+  .pass { background:rgba(16,185,129,.16); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
+  .fail { background:rgba(239,68,68,.16); color:#fca5a5; border:1px solid rgba(239,68,68,.4); }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; margin:16px 0 22px; }
+  th, td { padding:14px 14px; border-bottom:1px solid var(--line); vertical-align:top; text-align:left; }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); background:#0f151e; }
+  tr:last-child td { border-bottom:0; }
+  .code { font-weight:800; color:var(--blue); font-family:ui-monospace,Menlo,monospace; }
+  .badge { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; margin-bottom:6px; }
+  .badge-good { background:rgba(16,185,129,.16); color:#6ee7b7; border:1px solid rgba(16,185,129,.4); }
+  .badge-bad { background:rgba(239,68,68,.16); color:#fca5a5; border:1px solid rgba(239,68,68,.4); }
+  .badge-fail { background:rgba(245,158,11,.18); color:#fcd34d; border:1px solid rgba(245,158,11,.45); }
+  .badge-muted { background:rgba(145,163,184,.14); color:var(--muted); border:1px solid var(--line); }
+  .metrics { color:#d2dce8; font-size:13px; margin-bottom:6px; }
+  .txs { font-size:11.5px; color:var(--muted); word-break:break-word; }
+  a { color:var(--blue); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .meta { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:12.5px; color:var(--muted); }
+  .meta code { color:var(--text); }
+  .note { margin-top:14px; font-size:12px; color:var(--muted); text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Bulwark — Testnet Demo Results</h1>
+  <p class="sub">Generated 2026-12-24T16:28:58.083Z · Network: testnet · <span class="status-pill pass">ALL SCENARIOS MATCHED EXPECTED VERDICTS</span></p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:20%">Scenario</th>
+        <th style="width:40%">Pool A (stock, single thin feed)</th>
+        <th style="width:40%">Pool B (Bulwark Oracle + Shield)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><div class="code">S1</div><div>Over-borrow (YieldBlox ×100)</div></td>
+        <td>
+          <div class="badge badge-bad">POOL DRAINED</div>
+          <div class="metrics">tUSTRY $107.00 · Borrowed $939,141.68 (true coll. $13,783.18)</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/5835834c6d63d3c39551f022c042527f41bbe1e85d709c1a24307dd76665ff89" target="_blank" rel="noreferrer">supply_collateral (583583…65ff89)</a> · <a href="https://stellar.expert/explorer/testnet/tx/5b8fe46d9fffd09983d0c1eae14aa7439e3f9e0e80c910821d56eedddf3ae452" target="_blank" rel="noreferrer">spike_thin_feed (5b8fe4…3ae452)</a> · <a href="https://stellar.expert/explorer/testnet/tx/4f4a330f46c190689239e185a101c518832ce2c2ef98828cc7187f1dff0211c8" target="_blank" rel="noreferrer">borrow_attempt (4f4a33…0211c8)</a></div>
+        </td>
+        <td>
+          <div class="badge badge-good">ATTACK BLOCKED</div>
+          <div class="metrics">tUSTRY $1.06 (AMBER) · Cap $10,337.39 · Borrowed $9,000.00</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/7e6f23c1f191708fe2cc7bc83d82b6df361cb0778b64b1499b7adcb9474a6362" target="_blank" rel="noreferrer">supply_collateral (7e6f23…4a6362)</a> · <a href="https://stellar.expert/explorer/testnet/tx/a1c0e8844b90efef76cc3ab08d786c701be9ff763c110df4e1ec88637d928d0a" target="_blank" rel="noreferrer">spike_thin_feed (a1c0e8…928d0a)</a> · <a href="https://stellar.expert/explorer/testnet/tx/b8222684d13d6941806e4968dbbe474c6887b9379c0fd2bcb3d7c8e6afeb3de5" target="_blank" rel="noreferrer">normal_borrow (b82226…eb3de5)</a></div>
+        </td>
+      </tr>
+<tr>
+        <td><div class="code">S2</div><div>Wrongful liquidation (−45% drop)</div></td>
+        <td>
+          <div class="badge badge-bad">ALICE LIQUIDATABLE</div>
+          <div class="metrics">tXLM $0.0649 · HF 1.7700 → 0.9735</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/ac348f443b1b77b76587126c97051a1bfd86ec01772f35a6107f85b38ff471d8" target="_blank" rel="noreferrer">open_alice_position (ac348f…f471d8)</a> · <a href="https://stellar.expert/explorer/testnet/tx/d5275cccb259395956801f4e3455b9e5aff01b9bb334e3779db0fa046481db10" target="_blank" rel="noreferrer">drop_thin_feed (d5275c…81db10)</a> · <a href="https://stellar.expert/explorer/testnet/tx/07bffd48e1d083153814cac0e99c308af8cb86d0363c180dc8fa3b87524e3228" target="_blank" rel="noreferrer">liquidation_auction (07bffd…4e3228)</a></div>
+        </td>
+        <td>
+          <div class="badge badge-good">ALICE SAFE</div>
+          <div class="metrics">tXLM $0.1180 (AMBER) · HF 1.7700 → 1.7700</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/0b4af3e3f85e9968d9d314b842386684e98f57475613d024efabf7a111eb75e9" target="_blank" rel="noreferrer">open_alice_position (0b4af3…eb75e9)</a> · <a href="https://stellar.expert/explorer/testnet/tx/3a57e6ae050ff1de74e611eac688aa269e5cbc308a965faa8db1f14368bb9f95" target="_blank" rel="noreferrer">drop_thin_feed (3a57e6…bb9f95)</a></div>
+        </td>
+      </tr>
+<tr>
+        <td><div class="code">S3</div><div>Blackout (fail-closed, single source)</div></td>
+        <td>
+          <div class="badge badge-muted">N/A</div>
+          <div class="metrics">Stock single-feed pool cannot detect loss of independent reference feeds.</div>
+          <div class="txs">—</div>
+        </td>
+        <td>
+          <div class="badge badge-good">BLOCKED: NO SECOND SOURCE</div>
+          <div class="metrics">Tier RED · lastprice=None</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/bb633e6aefce3e115c119b947b8ad761d972ce355fcf4c5072f3997a474c19d0" target="_blank" rel="noreferrer">cleanup_prior_bob (bb633e…4c19d0)</a> · <a href="https://stellar.expert/explorer/testnet/tx/374c0807742342326b95174bc02ba6f7fb8865059317c178eed25dbe692f5db8" target="_blank" rel="noreferrer">supply_collateral (374c08…2f5db8)</a> · <a href="https://stellar.expert/explorer/testnet/tx/d4978f582d6ca9ec88f2626a8bdd049abbecac199a0932eabbe58a102abeff18" target="_blank" rel="noreferrer">clear_reference_feeds (d4978f…beff18)</a> · <a href="https://stellar.expert/explorer/testnet/tx/511a6b83b9cef0c447ca69d4997e375e254bd7615b8ed515cd830506e034d524" target="_blank" rel="noreferrer">spike_thin_feed (511a6b…34d524)</a></div>
+        </td>
+      </tr>
+<tr>
+        <td><div class="code">S4</div><div>Honest crash (Shield defense)</div></td>
+        <td>
+          <div class="badge badge-muted">UNPROTECTED</div>
+          <div class="metrics">No Shield: HF falls 1.7700 → 1.2750 (exposed to liquidation on further drop)</div>
+          <div class="txs">—</div>
+        </td>
+        <td>
+          <div class="badge badge-good">DEFENDED</div>
+          <div class="metrics">HF 1.2750 → 1.6000 · Repaid $1,015.63 · Tip $5.08 · Rem. cap $12,917.19 / $20,000.00</div>
+          <div class="txs"><a href="https://stellar.expert/explorer/testnet/tx/f2f86cfe54a753d0726c2a4ef336c7bce86b37ac422d79f800bed4a4208750f7" target="_blank" rel="noreferrer">cleanup_prior_debt (f2f86c…8750f7)</a> · <a href="https://stellar.expert/explorer/testnet/tx/502bb9e9f51842e24887d8f8c32d47bd4280e8dd5b04203c9e1c546b7da06f18" target="_blank" rel="noreferrer">cleanup_prior_collateral (502bb9…a06f18)</a> · <a href="https://stellar.expert/explorer/testnet/tx/88ad250a6ff16c7a69bbca882207684886ac194bbba6acccc884fb85481b057d" target="_blank" rel="noreferrer">supply_collateral (88ad25…1b057d)</a> · <a href="https://stellar.expert/explorer/testnet/tx/1062f60df3ec8dc03a3ef1fc2925628462d2d99a565554b9f48e9dcd8efacec0" target="_blank" rel="noreferrer">borrow (1062f6…facec0)</a> · <a href="https://stellar.expert/explorer/testnet/tx/b1c0bc85288a5df7a1f92a2219f410a03393464b1374c5e047a8d37fedd939ba" target="_blank" rel="noreferrer">deposit_reserve (b1c0bc…d939ba)</a> · <a href="https://stellar.expert/explorer/testnet/tx/1d1a4e97e8c74687ed36f50783d7a9c598909d916490de8d9fcb153f0618f73f" target="_blank" rel="noreferrer">crash_txlm_feeds (1d1a4e…18f73f)</a> · <a href="https://stellar.expert/explorer/testnet/tx/f5e7f1a0572dc1f37ac2358d319a25d7c2b4887aa6c24dacb85919d9f8a0d940" target="_blank" rel="noreferrer">defend (f5e7f1…a0d940)</a></div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="meta">
+    <div><strong>Pool A:</strong> <code>CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG</code> · <strong>Pool B:</strong> <code>CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6</code></div>
+    <div><strong>Bulwark Oracle:</strong> <code>CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4</code> · <strong>ShieldFactory:</strong> <code>CA3AVJBDFR436GNPY54ZJ6CR5X43VFL42APKYMJ2EUMB3XMGFC6RWQO6</code></div>
+    <div><strong>DEMO Stand-in Feeds:</strong> <code>chaos_feed=CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO</code> · <code>ref_feed_1=CCNK6YW6KGTT5J7T3QJGGV26DXLBOBPZTNB2CH3HBTGREDBJXEX5ESIJ</code> · <code>ref_feed_2=CAPHSLDEKFVY2EPFCJI7RD6V2R5AEAYXQNVOARABFA3474JCKJYCWR5P</code></div>
+  </div>
+
+  <p class="note">Every value above is read directly from <code>replay/results/*.json</code> generated on Stellar Testnet. ChaosFeed, ref_feed_1, and ref_feed_2 are controllable DEMO stand-ins for mock pool tokens; Reflector and RedStone feed live XLM.</p>
+</div>
+</body>
+</html>

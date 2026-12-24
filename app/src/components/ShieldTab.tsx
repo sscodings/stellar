@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEPLOYMENT } from "../oracle";
 import {
+  FactoryShieldSummary,
   ReplayJobStatus,
   ShieldReserveSafety,
   ShieldResultJson,
+  fetchFactoryShields,
   fetchShieldReserveSafety,
+  getExtendedDeployment,
 } from "../replay";
 
 const CHAOS_SERVER_URL =
@@ -38,7 +41,14 @@ function shieldBadge(
   if (!shield) {
     return { label: "Not run", cls: "verdict-none" };
   }
-  if (shield.repaid > 0 && shield.hfAfterDefend !== null && shield.hfAfterDefend >= 1.59) {
+  if (shield.verdict === "PENDING KEEPER") {
+    return { label: "PENDING KEEPER", cls: "verdict-none" };
+  }
+  if (
+    shield.repaid > 0 &&
+    shield.hfAfterDefend !== null &&
+    shield.hfAfterDefend >= 1.59
+  ) {
     return { label: "DEFENDED", cls: "verdict-good" };
   }
   return { label: "FAILED TO RUN", cls: "verdict-failed" };
@@ -46,6 +56,7 @@ function shieldBadge(
 
 export function ShieldTab() {
   const [shield, setShield] = useState<ShieldResultJson | null>(null);
+  const [factoryShields, setFactoryShields] = useState<FactoryShieldSummary[]>([]);
   const [job, setJob] = useState<ReplayJobStatus>({
     running: false,
     job: null,
@@ -58,9 +69,13 @@ export function ShieldTab() {
   const [lastRunFailed, setLastRunFailed] = useState(false);
   const [reserveSafety, setReserveSafety] = useState<ShieldReserveSafety | null>(null);
   const mountedRef = useRef(true);
+  const factoryId = getExtendedDeployment().contracts.shieldFactory;
 
   const refreshResult = useCallback(async () => {
     try {
+      const fList = await fetchFactoryShields();
+      if (mountedRef.current) setFactoryShields(fList);
+
       const res = await fetch(`${CHAOS_SERVER_URL}/replay/results`, {
         signal: AbortSignal.timeout(3000),
       });
@@ -151,11 +166,11 @@ export function ShieldTab() {
       <section className="card replay-controls">
         <div className="card-head">
           <div>
-            <h2>Shield Account · Honest Crash Defense (Pool B)</h2>
+            <h2>S4 · Honest Crash (Shield Defense on Pool B)</h2>
             <p className="card-hint">
-              Single-owner smart account owning a Blend v2 position on Pool B (Bulwark Oracle).
-              <code> chaos_feed</code>, <code>ref_feed_1</code>, and <code>ref_feed_2</code> are
-              controllable DEMO stand-ins for mock tokens.
+              Single-owner smart account created via <code>ShieldFactory</code> with a
+              rolling 24-hour spend cap. <code>chaos_feed</code>, <code>ref_feed_1</code>,
+              and <code>ref_feed_2</code> are controllable DEMO stand-ins for mock tokens.
             </p>
           </div>
           <span
@@ -167,7 +182,11 @@ export function ShieldTab() {
                   : "server-pill"
             }
           >
-            {serverOnline ? "Keeper ready" : serverOnline === false ? "Keeper offline" : "Checking…"}
+            {serverOnline
+              ? "Keeper ready"
+              : serverOnline === false
+                ? "Keeper offline"
+                : "Checking…"}
           </span>
         </div>
 
@@ -177,8 +196,8 @@ export function ShieldTab() {
             disabled={job.running || serverOnline === false}
             onClick={runShield}
           >
-            Run Shield
-            <span>Deploy, crash tXLM to $0.085 &amp; defend</span>
+            Run S4 (Shield)
+            <span>Factory Shield, crash tXLM to $0.085 &amp; defend</span>
           </button>
           <button className="btn-ghost small" onClick={refreshResult}>
             Refresh
@@ -189,15 +208,126 @@ export function ShieldTab() {
 
         {job.logLines.length > 0 && (
           <pre className="live-log">
-            {job.running && <span className="log-running">● Running {job.job}…{"\n"}</span>}
+            {job.running && (
+              <span className="log-running">● Running {job.job}…{"\n"}</span>
+            )}
             {job.logLines.slice(-18).join("\n")}
           </pre>
         )}
       </section>
 
       <section className="card">
+        <div className="card-head">
+          <div>
+            <h2>Factory-Deployed Shields</h2>
+            <p className="card-hint">
+              Registry:{" "}
+              {factoryId ? (
+                <a
+                  href={`${DEPLOYMENT.explorerBase}/contract/${factoryId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <code>{shortId(factoryId)}</code> ↗
+                </a>
+              ) : (
+                "not deployed yet"
+              )}
+            </p>
+          </div>
+          <span className="status-chip status-used">
+            {factoryShields.length} registered
+          </span>
+        </div>
+
+        {factoryShields.length === 0 ? (
+          <p className="card-hint">
+            No Shields registered in <code>ShieldFactory</code> yet. Click{" "}
+            <b>Run S4 (Shield)</b> or run <code>node replay/shield.mjs</code>.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="sources-table">
+              <thead>
+                <tr>
+                  <th>Shield</th>
+                  <th>Health Factor</th>
+                  <th>Trigger / Target</th>
+                  <th>Reserve</th>
+                  <th>Remaining 24h Cap</th>
+                  <th>Window Resets</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {factoryShields.map((fs) => (
+                  <tr key={fs.shieldId}>
+                    <td>
+                      <div className="src-cell">
+                        <a
+                          href={`${DEPLOYMENT.explorerBase}/contract/${fs.shieldId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="src-name"
+                        >
+                          <code>{shortId(fs.shieldId)}</code> ↗
+                        </a>
+                        <span className="src-label">
+                          owner {shortId(fs.owner)}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="num">
+                      {fs.healthError
+                        ? "Oracle RED"
+                        : fs.healthFactor === null
+                          ? "∞"
+                          : fmtHf(fs.healthFactor)}
+                    </td>
+                    <td className="num">
+                      {fs.triggerHf.toFixed(2)} / {fs.targetHf.toFixed(2)}
+                    </td>
+                    <td className="num">{fmtUsd(fs.reserveUsd)}</td>
+                    <td className="num">
+                      {fs.remainingCap !== null && fs.dailyCap !== null
+                        ? `${fmtUsd(fs.remainingCap)} / ${fmtUsd(fs.dailyCap)}`
+                        : "—"}
+                    </td>
+                    <td className="num">
+                      {fs.windowResetsAt
+                        ? new Date(fs.windowResetsAt * 1000).toLocaleTimeString()
+                        : "—"}
+                    </td>
+                    <td>
+                      <span
+                        className={`status-chip ${
+                          fs.paused
+                            ? "status-unavailable"
+                            : fs.remainingCap === 0
+                              ? "status-outlier"
+                              : "status-used"
+                        }`}
+                      >
+                        {fs.paused
+                          ? "paused"
+                          : fs.remainingCap === 0
+                            ? "cap reached"
+                            : "active"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
         <div className="verdict-row" style={{ marginBottom: 12 }}>
-          <span className="verdict-name">Latest Shield Run (`replay/results/shield.json`)</span>
+          <span className="verdict-name">
+            Latest S4 Run (<code>replay/results/shield.json</code>)
+          </span>
           <span className={`verdict-badge ${badge.cls}`}>{badge.label}</span>
         </div>
 
@@ -215,15 +345,21 @@ export function ShieldTab() {
             <div className="price-grid" style={{ marginBottom: 14 }}>
               <div className="mini-stat">
                 <span className="stat-label">HF Before Crash</span>
-                <span className="stat-value mono text-green">{fmtHf(shield.hfInitial)}</span>
+                <span className="stat-value mono text-green">
+                  {fmtHf(shield.hfInitial)}
+                </span>
               </div>
               <div className="mini-stat">
                 <span className="stat-label">HF Before Defend</span>
-                <span className="stat-value mono text-red">{fmtHf(shield.hfBeforeDefend)}</span>
+                <span className="stat-value mono text-red">
+                  {fmtHf(shield.hfBeforeDefend)}
+                </span>
               </div>
               <div className="mini-stat">
                 <span className="stat-label">HF After Defend</span>
-                <span className="stat-value mono text-green">{fmtHf(shield.hfAfterDefend)}</span>
+                <span className="stat-value mono text-green">
+                  {fmtHf(shield.hfAfterDefend)}
+                </span>
               </div>
               <div className="mini-stat">
                 <span className="stat-label">Amount Repaid</span>
@@ -232,6 +368,14 @@ export function ShieldTab() {
               <div className="mini-stat">
                 <span className="stat-label">Keeper Tip</span>
                 <span className="stat-value mono">{fmtUsd(shield.tip)} tUSDC</span>
+              </div>
+              <div className="mini-stat">
+                <span className="stat-label">Remaining 24h Cap</span>
+                <span className="stat-value mono">
+                  {shield.remainingCap !== undefined && shield.dailyCap !== undefined
+                    ? `${fmtUsd(shield.remainingCap)} / ${fmtUsd(shield.dailyCap)}`
+                    : "—"}
+                </span>
               </div>
               <div className="mini-stat">
                 <span className="stat-label">Shield Contract</span>
@@ -273,7 +417,12 @@ export function ShieldTab() {
                 <li key={i}>
                   <span>{st.detail || st.label}</span>
                   {st.txHash && st.explorerUrl && (
-                    <a href={st.explorerUrl} target="_blank" rel="noreferrer" className="tx-link">
+                    <a
+                      href={st.explorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="tx-link"
+                    >
                       {shortId(st.txHash)} ↗
                     </a>
                   )}
@@ -283,8 +432,8 @@ export function ShieldTab() {
           </>
         ) : (
           <p className="card-hint">
-            No Shield result found yet. Start <code>keeper/server.mjs</code> and click{" "}
-            <b>Run Shield</b>, or run <code>node replay/shield.mjs</code>.
+            No S4 result found yet. Start <code>keeper/server.mjs</code> and click{" "}
+            <b>Run S4 (Shield)</b>, or run <code>node replay/shield.mjs</code>.
           </p>
         )}
       </section>

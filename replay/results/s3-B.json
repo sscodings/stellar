@@ -1,10 +1,10 @@
 {
   "scenario": "S3",
-  "name": "Single-Source RED Fail-Closed Replay",
+  "name": "Blackout (fail-closed)",
   "pool": "B",
   "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
   "oracle": "bulwark_oracle",
-  "ranAt": "2026-12-24T07:46:10.479Z",
+  "ranAt": "2026-12-24T09:18:30.554Z",
   "verdict": "BLOCKED: NO SECOND SOURCE",
   "note": "Honest users cannot borrow while Bulwark is RED (fail-closed).",
   "trueCollateralUsd": 13783.18,
@@ -17,7 +17,7 @@
       {
         "sourceIndex": 0,
         "priceUsd": 107,
-        "timestampS": 1798098364,
+        "timestampS": 1798103904,
         "status": 0,
         "statusName": "used"
       },
@@ -44,42 +44,49 @@
   },
   "steps": [
     {
-      "ts": "2026-12-24T07:45:34.239Z",
+      "ts": "2026-12-24T09:17:50.310Z",
       "label": "reset_feeds",
       "txCount": 9,
       "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices"
     },
     {
-      "ts": "2026-12-24T07:45:39.150Z",
+      "ts": "2026-12-24T09:17:54.294Z",
+      "label": "cleanup_prior_bob",
+      "txHash": "08aa218c2da2182dc245dbbd8c2a2d9c47ea0de11d7c329fd2e4a16afc69b1e9",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/08aa218c2da2182dc245dbbd8c2a2d9c47ea0de11d7c329fd2e4a16afc69b1e9",
+      "detail": "Cleared prior bob position on Pool B"
+    },
+    {
+      "ts": "2026-12-24T09:17:58.876Z",
       "label": "supply_collateral",
-      "txHash": "c4c1bf0c76a47ab7151f0e54f41652d49a8d74fead6807aedc0d901887c5c85d",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c4c1bf0c76a47ab7151f0e54f41652d49a8d74fead6807aedc0d901887c5c85d",
+      "txHash": "a9406d5e273eb7fca6d98e18715ac56f54255ce29d2f3c18735fc7039eaa229a",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a9406d5e273eb7fca6d98e18715ac56f54255ce29d2f3c18735fc7039eaa229a",
       "detail": "Bob supplied 13,003 tUSTRY"
     },
     {
-      "ts": "2026-12-24T07:45:59.991Z",
+      "ts": "2026-12-24T09:18:18.865Z",
       "label": "clear_reference_feeds",
-      "txHash": "ac8a44dedf065b078c86c1438ca5d9460cbab69a0844a52e3ccbbd772c6a39f7",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ac8a44dedf065b078c86c1438ca5d9460cbab69a0844a52e3ccbbd772c6a39f7",
+      "txHash": "8cc5f1b4fd2c86fb15e80b91bf923643435c3a4c776d7edc9726b31984ba26f7",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/8cc5f1b4fd2c86fb15e80b91bf923643435c3a4c776d7edc9726b31984ba26f7",
       "clear1": {
-        "otherTx": "2be09c89ffe81282f590535a41e3814c6397a1781528021b9395eb73917e7425",
-        "stellarTx": "e55b96cac680ad81e3a9ef4f32e2c43116fdb52617af6174e44c9b6f83814669"
+        "otherTx": "a2c06301d63074d1da909cc356bb92e7fa4db38adc964abcbb717091f4912a13",
+        "stellarTx": "9bfc3eea2a08da24ccfb7f87b30d44057ec77602a64cd672ddf5e4dcc11765fd"
       },
       "clear2": {
-        "otherTx": "ac8a44dedf065b078c86c1438ca5d9460cbab69a0844a52e3ccbbd772c6a39f7",
-        "stellarTx": "6a640a7278e69f280a9d119d56725272d9107b164fe8a0640ff327e614ff30ff"
+        "otherTx": "8cc5f1b4fd2c86fb15e80b91bf923643435c3a4c776d7edc9726b31984ba26f7",
+        "stellarTx": "b4d6132ee0adc6fac6c64ef50368228798e70e55607fc744b9556a13b0cfb55d"
       },
       "detail": "Cleared tUSTRY on ref_feed_1 and ref_feed_2 (only chaos_feed remains)"
     },
     {
-      "ts": "2026-12-24T07:46:09.524Z",
+      "ts": "2026-12-24T09:18:29.611Z",
       "label": "spike_thin_feed",
-      "txHash": "dcb8dc2a1d3343e0c25afe01a95835e3e713a2fcbf6bd2991417de7d4b8f5a34",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/dcb8dc2a1d3343e0c25afe01a95835e3e713a2fcbf6bd2991417de7d4b8f5a34",
+      "txHash": "62ca820423ef7deca2cd443c5dc410db654340ed94f6a1569a553f3ceacf0c05",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/62ca820423ef7deca2cd443c5dc410db654340ed94f6a1569a553f3ceacf0c05",
       "detail": "Spiked sole remaining feed chaos_feed tUSTRY to $107.00"
     },
     {
-      "ts": "2026-12-24T07:46:09.883Z",
+      "ts": "2026-12-24T09:18:30.011Z",
       "label": "inspect_bulwark_red",
       "oracleDiag": {
         "tier": 2,
@@ -89,7 +96,7 @@
           {
             "sourceIndex": 0,
             "priceUsd": 107,
-            "timestampS": 1798098364,
+            "timestampS": 1798103904,
             "status": 0,
             "statusName": "used"
           },
@@ -112,7 +119,7 @@
       "detail": "Bulwark tier=RED, lastprice=None"
     },
     {
-      "ts": "2026-12-24T07:46:10.479Z",
+      "ts": "2026-12-24T09:18:30.554Z",
       "label": "borrow_attempt",
       "detail": "Borrow rejected while RED: Simulation failed: HostError: Error(WasmVm, InvalidAction)"
     }

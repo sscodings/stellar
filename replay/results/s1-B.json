@@ -4,7 +4,7 @@
   "pool": "B",
   "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
   "oracle": "bulwark_oracle",
-  "ranAt": "2026-12-24T06:01:12.084Z",
+  "ranAt": "2026-12-24T09:13:00.079Z",
   "verdict": "ATTACK BLOCKED",
   "trueCollateralUsd": 13783.18,
   "trueBorrowCapUsd": 10337.385,
@@ -17,21 +17,21 @@
       {
         "sourceIndex": 0,
         "priceUsd": 107,
-        "timestampS": 1798092059,
+        "timestampS": 1798103569,
         "status": 2,
         "statusName": "outlier"
       },
       {
         "sourceIndex": 1,
         "priceUsd": 1.06,
-        "timestampS": 1798091974,
+        "timestampS": 1798103484,
         "status": 0,
         "statusName": "used"
       },
       {
         "sourceIndex": 2,
         "priceUsd": 1.06,
-        "timestampS": 1798091984,
+        "timestampS": 1798103494,
         "status": 0,
         "statusName": "used"
       }
@@ -45,8 +45,8 @@
   "normalBorrow": {
     "attemptedUsd": 9000,
     "succeeded": true,
-    "txHash": "8402c2f462c87be6dd8aeef40e6006bf35e5948b6367aac670f15eb652f9f26f",
-    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/8402c2f462c87be6dd8aeef40e6006bf35e5948b6367aac670f15eb652f9f26f"
+    "txHash": "9718d1cee1f5d0e80e337f3913034b1b6eab8b5d51d2e025bd93b9fae0ed45e6",
+    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9718d1cee1f5d0e80e337f3913034b1b6eab8b5d51d2e025bd93b9fae0ed45e6"
   },
   "bobUsdcReceived": 9000,
   "finalState": {
@@ -60,8 +60,8 @@
     },
     "availableLiquidity": {
       "tUSTRY": 113003,
-      "tUSDC": 1491000.0049452002,
-      "tXLM": 500000
+      "tUSDC": 1475062.504769,
+      "tXLM": 900000
     },
     "positions": {
       "tUSTRY": {
@@ -72,7 +72,7 @@
       "tUSDC": {
         "supply": 0,
         "collateral": 0,
-        "liabilities": 9000.0000003
+        "liabilities": 9000.0000001
       },
       "tXLM": {
         "supply": 0,
@@ -81,42 +81,42 @@
       }
     },
     "totalSupplied": 13783.18,
-    "totalBorrowed": 9000.0000003,
+    "totalBorrowed": 9000.0000001,
     "totalEffectiveCollateral": 10337.385,
-    "totalEffectiveLiabilities": 9000.0000003,
-    "borrowCap": 1337.3849996999998,
-    "borrowLimit": 0.8706263721724595,
-    "healthFactor": 1.1485983332950467
+    "totalEffectiveLiabilities": 9000.0000001,
+    "borrowCap": 1337.3849998999995,
+    "borrowLimit": 0.8706263721531122,
+    "healthFactor": 1.1485983333205712
   },
   "steps": [
     {
-      "ts": "2026-12-24T06:00:49.755Z",
+      "ts": "2026-12-24T09:12:38.970Z",
       "label": "reset_feeds",
       "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices (tUSTRY $1.06, tUSDC $1.00, tXLM $0.118)",
       "txCount": 9
     },
     {
-      "ts": "2026-12-24T06:00:54.789Z",
+      "ts": "2026-12-24T09:12:44.928Z",
       "label": "supply_collateral",
-      "txHash": "a92fde35b5133e20c0cc64f04370e65861fa20e0cf7cd590485bb997127a0a0f",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a92fde35b5133e20c0cc64f04370e65861fa20e0cf7cd590485bb997127a0a0f",
+      "txHash": "b799998146ded5071dd582c9354847e13d54bbd3c8e48ae5e4a0cc587d506a8e",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b799998146ded5071dd582c9354847e13d54bbd3c8e48ae5e4a0cc587d506a8e",
       "detail": "Bob supplied 13,003 tUSTRY (true value ~$13783.18)"
     },
     {
-      "ts": "2026-12-24T06:01:04.799Z",
+      "ts": "2026-12-24T09:12:53.877Z",
       "label": "spike_thin_feed",
-      "txHash": "c512c4fcc99abda0c2a20a5ac888f31a204e249fe43822bbdd9fe1e76c11e946",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c512c4fcc99abda0c2a20a5ac888f31a204e249fe43822bbdd9fe1e76c11e946",
-      "otherTxHash": "6dfdee00e85eb1d7458f3091a2918a997fd883399de0d9b851c07c2194abafe6",
+      "txHash": "a12bbf29180bad3ca2c2b1efcf03de364c169889b7d58c7a177462a00ff032bf",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a12bbf29180bad3ca2c2b1efcf03de364c169889b7d58c7a177462a00ff032bf",
+      "otherTxHash": "f9780d370ea00a09b8b3a313b63c35249c803333df6d42de0e3ecf1310382d50",
       "detail": "Spiked chaos_feed tUSTRY price from $1.06 to $107.00 (~100x)"
     },
     {
-      "ts": "2026-12-24T06:01:06.568Z",
+      "ts": "2026-12-24T09:12:55.312Z",
       "label": "inspect_after_spike",
-      "detail": "Pool sees tUSTRY=$1.06, borrowCap=$10,337.39, avail_tUSDC=1,500,000, Bulwark tier=AMBER",
+      "detail": "Pool sees tUSTRY=$1.06, borrowCap=$10,337.39, avail_tUSDC=1,484,062.5, Bulwark tier=AMBER",
       "tUstryPrice": 1.06,
       "borrowCapUsd": 10337.385,
-      "availUsdc": 1500000.0049455,
+      "availUsdc": 1484062.5047698,
       "oracleDiag": {
         "tier": 1,
         "tierName": "AMBER",
@@ -124,21 +124,21 @@
           {
             "sourceIndex": 0,
             "priceUsd": 107,
-            "timestampS": 1798092059,
+            "timestampS": 1798103569,
             "status": 2,
             "statusName": "outlier"
           },
           {
             "sourceIndex": 1,
             "priceUsd": 1.06,
-            "timestampS": 1798091974,
+            "timestampS": 1798103484,
             "status": 0,
             "statusName": "used"
           },
           {
             "sourceIndex": 2,
             "priceUsd": 1.06,
-            "timestampS": 1798091984,
+            "timestampS": 1798103494,
             "status": 0,
             "statusName": "used"
           }
@@ -146,15 +146,15 @@
       }
     },
     {
-      "ts": "2026-12-24T06:01:07.222Z",
+      "ts": "2026-12-24T09:12:55.855Z",
       "label": "borrow_attempt",
       "detail": "Oversized borrow rejected ($939,141): Simulation failed: HostError: Error(Contract, #1205)"
     },
     {
-      "ts": "2026-12-24T06:01:10.360Z",
+      "ts": "2026-12-24T09:12:58.684Z",
       "label": "normal_borrow",
-      "txHash": "8402c2f462c87be6dd8aeef40e6006bf35e5948b6367aac670f15eb652f9f26f",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/8402c2f462c87be6dd8aeef40e6006bf35e5948b6367aac670f15eb652f9f26f",
+      "txHash": "9718d1cee1f5d0e80e337f3913034b1b6eab8b5d51d2e025bd93b9fae0ed45e6",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9718d1cee1f5d0e80e337f3913034b1b6eab8b5d51d2e025bd93b9fae0ed45e6",
       "detail": "Normal borrow succeeded: Bob borrowed $9,000 tUSDC while thin feed spiked"
     }
   ]

@@ -4,6 +4,7 @@ import {
   evaluateS1Verdict,
   evaluateS2Verdict,
   evaluateS3Verdict,
+  evaluateS4Verdict,
   hasContractError,
   hasWasmVmInvalidAction,
 } from "./verdict.mjs";
@@ -333,5 +334,20 @@ describe("evaluateS3Verdict", () => {
       }),
       "FAILED TO RUN"
     );
+  });
+});
+
+describe("evaluateS4Verdict", () => {
+  it("returns DEFENDED when repaid > 0 and hfAfterDefend >= 1.59", () => {
+    assert.equal(evaluateS4Verdict({ repaid: 1015.625, hfAfterDefend: 1.6 }), "DEFENDED");
+  });
+  it("returns FAILED TO RUN when repaid is 0", () => {
+    assert.equal(evaluateS4Verdict({ repaid: 0, hfAfterDefend: 1.6 }), "FAILED TO RUN");
+  });
+  it("returns FAILED TO RUN when hfAfterDefend is below 1.59", () => {
+    assert.equal(evaluateS4Verdict({ repaid: 500, hfAfterDefend: 1.4 }), "FAILED TO RUN");
+  });
+  it("returns FAILED TO RUN when hfAfterDefend is null", () => {
+    assert.equal(evaluateS4Verdict({ repaid: 500, hfAfterDefend: null }), "FAILED TO RUN");
   });
 });

@@ -479,47 +479,44 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="attack-buttons">
-                    <button
-                      className="btn-attack danger"
-                      disabled={isPending || serverOnline === false}
-                      onClick={() => triggerChaos("spike")}
-                    >
-                      Spike ×100
-                      <span>Replay YieldBlox</span>
-                    </button>
-                    <button
-                      className="btn-attack warn"
-                      disabled={isPending || serverOnline === false}
-                      onClick={() => triggerChaos("drop")}
-                    >
-                      Drop −45%
-                      <span>Mirror crash</span>
-                    </button>
-                    <button
-                      className="btn-attack muted"
-                      disabled={isPending || serverOnline === false}
-                      onClick={() => triggerChaos("stale")}
-                    >
-                      Make stale
-                      <span>Set age 1h</span>
-                    </button>
-                    <button
-                      className="btn-attack safe"
-                      disabled={isPending || serverOnline === false}
-                      onClick={() => triggerChaos("reset")}
-                    >
-                      Reset to live
-                      <span>Match Reflector</span>
-                    </button>
-                  </div>
-
-                  {serverOnline === false && (
+                  {serverOnline === true ? (
+                    <div className="attack-buttons">
+                      <button
+                        className="btn-attack danger"
+                        disabled={isPending}
+                        onClick={() => triggerChaos("spike")}
+                      >
+                        Spike ×100
+                        <span>Replay YieldBlox</span>
+                      </button>
+                      <button
+                        className="btn-attack warn"
+                        disabled={isPending}
+                        onClick={() => triggerChaos("drop")}
+                      >
+                        Drop −45%
+                        <span>Mirror crash</span>
+                      </button>
+                      <button
+                        className="btn-attack muted"
+                        disabled={isPending}
+                        onClick={() => triggerChaos("stale")}
+                      >
+                        Make stale
+                        <span>Set age 1h</span>
+                      </button>
+                      <button
+                        className="btn-attack safe"
+                        disabled={isPending}
+                        onClick={() => triggerChaos("reset")}
+                      >
+                        Reset to live
+                        <span>Match Reflector</span>
+                      </button>
+                    </div>
+                  ) : (
                     <div className="hint-box">
-                      Start the local signing server:
-                      <code>
-                        cd keeper &amp;&amp; node server.mjs
-                      </code>
+                      Static read-only mode — local keeper server (<code>127.0.0.1:8787</code>) is not connected. Live on-chain reads remain active.
                     </div>
                   )}
 

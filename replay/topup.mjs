@@ -9,25 +9,43 @@ import {
 
 const dep = loadDeployment();
 const horizon = getHorizon();
-const issuerKp = loadKeypair("issuer");
+const issuerPub = dep.identities?.issuer;
+if (!issuerPub) {
+  throw new Error("Missing identities.issuer in deployments/testnet.json");
+}
+
+let issuerKp = null;
+function getIssuerKeypair() {
+  if (issuerKp) return issuerKp;
+  try {
+    issuerKp = loadKeypair("issuer");
+    return issuerKp;
+  } catch (err) {
+    throw new Error(
+      `Top-up required, but issuer secret could not be loaded (set ISSUER_SECRET or add 'issuer' to stellar CLI keys): ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
 const aliceKp = loadKeypair("alice");
 const bobKp = loadKeypair("bob");
 
 async function topUp(targetKp, label, code, minBalance) {
-  const asset = new Asset(code, issuerKp.publicKey());
+  const asset = new Asset(code, issuerPub);
   const acct = await withRetry(() => horizon.loadAccount(targetKp.publicKey()), {
     label: `horizon.loadAccount(${label})`,
   });
   const bal = acct.balances.find(
-    (b) => b.asset_code === code && b.asset_issuer === issuerKp.publicKey()
+    (b) => b.asset_code === code && b.asset_issuer === issuerPub
   );
   const current = bal ? Number(bal.balance) : 0;
   console.log(`  ${label} ${code}: current=${current.toFixed(2)}`);
   if (current < minBalance) {
     const need = (minBalance - current).toFixed(7);
+    const kp = getIssuerKeypair();
     await sendClassicOp(
       horizon,
-      issuerKp,
+      kp,
       Operation.payment({
         destination: targetKp.publicKey(),
         asset,

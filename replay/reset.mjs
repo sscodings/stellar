@@ -1,6 +1,7 @@
 import { PoolContractV2, RequestType } from "@blend-capital/blend-sdk";
 import {
   getRpc,
+  hasOpenLiquidationAuction,
   loadDeployment,
   loadKeypair,
   readPoolUserState,
@@ -22,6 +23,13 @@ async function cleanUserOnPool(server, dep, poolKey, poolId, kp, label) {
         amount: BigInt(Math.ceil((debt + 2) * 1e7)),
       });
     }
+  }
+  if (await hasOpenLiquidationAuction(server, poolId, kp.publicKey())) {
+    reqs.push({
+      request_type: RequestType.DeleteLiquidationAuction,
+      address: dep.mockTokens.tUSDC.sac,
+      amount: 0n,
+    });
   }
   for (const sym of ["tUSDC", "tUSTRY", "tXLM"]) {
     const coll = state.positions[sym]?.collateral || 0;

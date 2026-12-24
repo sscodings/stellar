@@ -219,5 +219,86 @@ Full machine-readable output: `replay/results/experiments.json`.
 - **`reset.mjs` and preflight RPC flakiness:** One preflight `chaos.mjs reset` stayed `NOT_FOUND` at `fee = 100000`. Raised `keeper/lib.mjs` fee cap to `1,000,000` and added retry logic in `replay/lib.mjs` (`fee = 2,000,000`, 2 attempts).
 - **Unresolved for Step 3:** Exact testnet/mainnet addresses & interfaces for Chainlink/Pyth; whether Shield holds collateral tokens directly (`spender = shield`) or pulls from the owner via allowance; exact read-only ledger-entry cap once 4–5 upstream feeds + Shield run in one transaction.
 
+---
+
+## Step 4 Findings
+
+Studied on `2026-12-24` after pulling PR #1 (`f2dbad0`).
+
+### 1. Smoke Checks (Steps 1–3)
+- `cd contracts && cargo test`: **24 passed; 0 failed** (`bulwark_oracle`: 11/11, `chaos_feed`: 1/1, `shield_account`: 12/12).
+- `node --test replay/verdict.test.mjs`: **21 passed; 0 failed**.
+- `node keeper/readBulwark.mjs XLM`: returned **`RED (None)`** because RedStone testnet was `991s` old (> `900s`) and ChaosFeed had not been updated since the previous day (`50,138s`). Expected honest fail-closed behavior.
+- Note: local working tree had an uncommitted `replay/results/shield.json` run (`CDK3LH…`, `repaid: 1015.6250058`, `tip: 5.078125`, `hfAfterDefend: 1.6`) and untracked `contracts/contracts/shield_account/test_snapshots/`.
+
+### 2. Reserve Accounting & Divergence Analysis (`shield_account`)
+- `DataKey::Reserve` tracks owner-deposited `repay_asset` (incremented in `deposit_reserve`, decremented in `withdraw_reserve` and `defend`).
+- `defend()` enforces **both** `repay + tip <= reserve` AND `token.balance(&shield) >= repay + tip`.
+- `repay()` snapshots `bal_before` / `bal_after` and refunds any excess back to `owner`, leaving `DataKey::Reserve` untouched.
+- **Direct transfer divergence:** If someone transfers `repay_asset` directly to the Shield (bypassing `deposit_reserve`), `token.balance(&shield) > DataKey::Reserve`. Neither a keeper nor a stranger can extract those extra tokens (`defend()` is bounded by `DataKey::Reserve`, and `withdraw_reserve()` is owner-only and bounded by `DataKey::Reserve`). However, those unsolicited tokens are locked harmlessly in the contract (not a theft or accounting-corruption vector). Verified by unit test.
+- **Self-authorization:** `shield_account` owns its Blend v2 position directly and uses `env.authorize_as_current_contract(...)` to authorize Blend's nested `token.transfer(shield, pool, amount)` during `SupplyCollateral` and `Repay`.
+
+### 3. `ShieldFactory` Design (`contracts/contracts/shield_factory`)
+- Uses `env.deployer().with_current_contract(salt).deploy_v2(wasm_hash, constructor_args)` (Soroban SDK 30).
+- **Salt:** deterministic `sha256(owner || pool)` (via XDR bytes of `(owner, pool)`), preventing duplicates per `(owner, pool)`.
+- **Registry:** indexed persistent storage (`DataKey::Count` + `DataKey::ShieldAt(index) -> Address`) plus `DataKey::Shield(owner, pool) -> Address` for O(1) lookup and duplicate rejection. Avoids unbounded growth in a single `instance` entry.
+- **No admin backdoor:** `admin` can only rotate `shield_wasm_hash` via `set_wasm_hash` for *future* deployments; the factory has zero control over any deployed Shield.
+- **Validation:** duplicates the same parameter bounds as `ShieldAccount` before deploying (`trigger_hf >= 1.10`, `target_hf >= trigger_hf`, `max_repay > 0`, `tip_bps <= 100`, `daily_cap > 0`).
+
+### 4. 24-Hour Rolling Spend Cap & Oracle Tier Visibility
+- **Fixed 24-hour window (`86_400 s`)** in instance storage (`DataKey::WindowStart`, `DataKey::WindowSpent`). Resets lazily when `now >= window_start + 86_400`.
+- `defend()` caps `repay + tip <= remaining_cap` (scaling `repay` down with `floor(remaining * 10_000 / (10_000 + tip_bps))`) and returns `Error::CapReached` when nothing fits. Owner-initiated `repay()` does not consume the cap.
+- Fallible `tier(Asset::Stellar(asset))` probe records the worst oracle tier (`0` GREEN, `1` AMBER, `2` RED, or `None` for plain feeds without `tier()`) in `DefendEvent` without adding new failure modes.
+- **Scenarios standardized:** **S1 Over-borrow**, **S2 Wrongful liquidation**, **S3 Blackout (fail-closed)**, **S4 Honest crash (Shield defense)**.
+
+### 5. What Was Built (Step 4)
+- **`contracts/contracts/shield_factory/`** (5,118 bytes optimized WASM, hash `20c9b84a7bfd60b798295024090b70f0ecc3f2df4f08432f535ea298b64c3576`):
+  - `__constructor(admin, shield_wasm_hash)`, `create(owner, pool, oracle, repay_asset, trigger_hf, target_hf, max_repay, tip_bps, daily_cap) -> Address`, `shield_of(owner, pool)`, `shields()`, `count()`, `set_wasm_hash(new_hash)`.
+  - Uses `deploy_contract(ContractExecutable::Wasm(wasm_hash), constructor_args)` with deterministic `sha256(owner || pool)` salt and indexed persistent registry. Emits `ShieldCreated`. Zero admin backdoor over deployed Shields.
+- **`contracts/contracts/shield_account/`** (18,687 bytes optimized WASM, hash `f18b744bf67366fc01d32c35b08192bc5877162421030d0631d8f54543c18c87`):
+  - Added `daily_cap` (rolling fixed 24h window `86_400 s`), `spent_in_window()`, `remaining_cap()`, `window_resets_at()`, `Error::CapReached = 10`.
+  - Added fallible `tier(Asset::Stellar(asset))` probe recording worst oracle tier in `DefendEvent` alongside `spent_in_window` and `remaining_cap`.
+- **Scripts & Keeper:** `scripts/deploy-step4.mjs`, `scripts/demo.sh`, `replay/summary.mjs` (emits `summary.json` + offline `summary.html`), `replay/topup.mjs`, updated `replay/shield.mjs` (uses `ShieldFactory` with `daily_cap = 3,000 tUSDC`), updated `keeper/autodefend.mjs` (discovers Shields from `factory.shields()`, skips cap-exhausted Shields, supports `--once`), updated `replay/verdict.mjs` + `verdict.test.mjs` (+4 S4 tests).
+- **Dashboard (`app/`):**
+  - `PriceBand.tsx`: replaced SVG-crowded text labels with numbered markers + off-scale rail arrows and a responsive card legend row (name, price, % deviation, status chip) below — zero overlap at 1280 px and 400 px.
+  - `ShieldTab.tsx`: displays live factory registry (`factory.shields()`), health factor, trigger/target, reserve, remaining 24h cap, window reset time, and S4 naming.
+  - `App.tsx` / `ExploitReplay.tsx`: consistent **S1–S4** naming and `ShieldFactory` header link.
+
+### 6. Step 4 Test Counts & Build Results
+- `cd contracts && cargo test` (**33 passed; 0 failed**):
+  - `bulwark_oracle`: **11 passed; 0 failed**
+  - `chaos_feed`: **1 passed; 0 failed**
+  - `shield_account`: **19 passed; 0 failed** (adds partial cap + `CapReached` + 24h rollover, owner `repay` cap exemption, oracle tier visibility, direct-transfer reserve divergence, malicious keeper tip bound, zero `daily_cap` rejection, and 24-case randomized property invariant test)
+  - `shield_factory`: **2 passed; 0 failed** (factory-deployed Shield working end-to-end against Blend v2 WASM with strict auth, duplicate rejection, owner auth, validation, no admin backdoor)
+- `cd contracts && stellar contract build`: **all 4 WASMs built cleanly** (`bulwark_oracle` 13.5 KB, `chaos_feed` 4.4 KB, `shield_account` 18.7 KB, `shield_factory` 5.1 KB).
+- `node --test replay/verdict.test.mjs`: **25 passed; 0 failed** (includes 4 new S4 tests).
+- `cd app && npm run build`: **passed** (`tsc --noEmit && vite build`, 7.22 s).
+
+### 7. Step 4 Deployed Addresses (`deployments/testnet.json`)
+- **`shieldFactory`:** `CA3AVJBDFR436GNPY54ZJ6CR5X43VFL42APKYMJ2EUMB3XMGFC6RWQO6` (`tx: 2aad6c5531c145051d37f546ba0be0f85f6a21f26975939aa1c7606c95213ea7`)
+- **`shieldWasmHash`:** `f18b744bf67366fc01d32c35b08192bc5877162421030d0631d8f54543c18c87`
+- **`shieldFactoryWasmHash`:** `20c9b84a7bfd60b798295024090b70f0ecc3f2df4f08432f535ea298b64c3576`
+- **Factory-created Shield (Alice, Pool B):** `CA3ESYRGOH7LT7B5Z6V5A4I4Z6QDQG7F4XDZCYQMQRH7IQZS3B64QIY3` (`tx: 096c5beabe5af5d36d8679034eacb7a5462232250618fceaa9290a0e43cb3ece`)
+
+### 8. Step 4 Live Demo Results
+- **Initial `bash scripts/demo.sh` run (906 s / 15m 6s):** caught two real bugs — (1) `alice` had `0.00 tXLM` left after prior Step 2/3 Shield runs (causing `#10` in S2 B & S4), and (2) `summary.mjs` passed `s3B` directly to `evaluateS3Verdict` instead of mapping `s3B.oracleDiag?.tierName`.
+- **Fixes applied:** added `replay/topup.mjs` (integrated into `demo.sh` step 1b) and fixed the 1-line `tierName` mapping in `summary.mjs`.
+- **Verification run after fixes (279 s / 4m 39s, exit 0):**
+  - **S1 Over-borrow:** Pool A `POOL DRAINED` · Pool B `ATTACK BLOCKED`
+  - **S2 Wrongful liquidation:** Pool A `ALICE LIQUIDATABLE` · Pool B `ALICE SAFE` (`open: b6ba7558…3d51`, `drop: e8ca85ce…f7ee`)
+  - **S3 Blackout (fail-closed):** Pool B `BLOCKED: NO SECOND SOURCE` (RED, `None`, `InvalidAction`; `clear: 8cc5f1b4…6f7`, `spike: 62ca8204…c05`)
+  - **S4 Honest crash (Shield defense via factory):** `DEFENDED` — `supply: 48f91cf0…9e1e`, `borrow: e4feace5…dbb3`, `reserve: 3025400e…b85`, `crash: fc05ccd4…ed3a`, `defend: 0f52c5d8…b204` (`repaid = 1,015.63 tUSDC`, `tip = 5.08 tUSDC`, `HF 1.2750 → 1.6000`, `spent = 1,020.70 / 3,000.00 tUSDC`, `remainingCap = 1,979.30 tUSDC`).
+  - `node keeper/autodefend.mjs --once`: discovered `CA3ESYR…` from `factory.shields()` and skipped cleanly (`HF=1.6000 >= trigger=1.30`).
+  - Generated `replay/results/summary.json` and self-contained offline `replay/results/summary.html`.
+
+### 9. Step 4 Known Limitations & Unresolved Questions
+- **Direct token donations remain locked:** unsolicited `repay_asset` sent directly to a Shield (bypassing `deposit_reserve`) cannot be extracted by keepers or withdrawn via `withdraw_reserve`. Safe (no theft or cap bypass), noted for potential future owner-sweep method.
+- **Full `demo.sh` runtime:** ~15 min on testnet because each scenario resets all 3 feeds (`18` sequential txs) individually; keeping full resets guarantees standalone script safety. A future `--fast` flag could skip redundant resets inside `demo.sh`.
+- **No automated browser screenshots:** Chrome remote debugging (`DevToolsActivePort`) is still not enabled on this host; `PriceBand` and `ShieldTab` builds were verified via `tsc --noEmit && vite build`.
+- **Full `demo.sh` not re-run a second time end-to-end after fixing `topup.mjs` + `summary.mjs`:** only the affected steps (`topup.mjs`, `s2.mjs B`, `shield.mjs`, `summary.mjs`, `autodefend.mjs --once`) were re-run cleanly (all exited 0). Run `bash scripts/demo.sh` before final submission to verify one uninterrupted exit-0 run.
+- **Unresolved for Step 5:** Chainlink/Pyth testnet/mainnet contract IDs and interfaces, demo video, and final submission packaging.
+
+
+
 
 

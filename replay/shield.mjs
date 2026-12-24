@@ -56,6 +56,7 @@ function computeContractId(deployerPub, saltBuf, passphrase) {
 }
 
 async function main() {
+  const noDefend = process.argv.includes("--no-defend");
   const dep = loadDeployment();
   const server = getRpc(dep);
   const aliceKp = loadKeypair("alice");
@@ -205,39 +206,47 @@ async function main() {
 
   const hfBeforeDefend = await simulateView(server, bobKp.publicKey(), shieldId, "health");
 
-  // 6. Keeper (Bob) calls defend(bob)
-  const defendRes = await submitContractCall(
-    server,
-    dep,
-    bobKp,
-    shieldId,
-    "defend",
-    Address.fromString(bobKp.publicKey()).toScVal()
-  );
-  const defendOutput = defendRes.rawReturnValue
-    ? scValToNative(defendRes.rawReturnValue)
-    : null;
-  const repaid =
-    defendOutput?.repaid !== undefined ? Number(defendOutput.repaid) / 1e7 : 0;
-  const tip =
-    defendOutput?.tip !== undefined ? Number(defendOutput.tip) / 1e7 : 0;
+  let repaid = 0;
+  let tip = 0;
+  let hfAfter = null;
 
-  const hfAfterDefend = await simulateView(server, bobKp.publicKey(), shieldId, "health");
-  const hfAfter = hfAfterDefend !== null ? Number(hfAfterDefend) / 1e7 : null;
-
-  if (!(repaid > 0) || hfAfter === null || hfAfter < 1.59) {
-    throw new Error(
-      `defend validation failed (repaid=${repaid}, hfAfter=${hfAfter})`
+  if (noDefend) {
+    log("[defend] skipped (--no-defend): leaving rescue to keeper/autodefend.mjs");
+  } else {
+    // 6. Keeper (Bob) calls defend(bob)
+    const defendRes = await submitContractCall(
+      server,
+      dep,
+      bobKp,
+      shieldId,
+      "defend",
+      Address.fromString(bobKp.publicKey()).toScVal()
     );
-  }
+    const defendOutput = defendRes.rawReturnValue
+      ? scValToNative(defendRes.rawReturnValue)
+      : null;
+    repaid =
+      defendOutput?.repaid !== undefined ? Number(defendOutput.repaid) / 1e7 : 0;
+    tip =
+      defendOutput?.tip !== undefined ? Number(defendOutput.tip) / 1e7 : 0;
 
-  recordStep("defend", {
-    txHash: defendRes.txHash,
-    explorerUrl: defendRes.explorerUrl,
-    repaid,
-    tip,
-    detail: `Keeper Bob defended Shield position (repaid=${repaid.toFixed(2)} tUSDC, tip=${tip.toFixed(2)} tUSDC, HF ${Number(hfBeforeDefend) / 1e7} -> ${hfAfter})`,
-  });
+    const hfAfterDefend = await simulateView(server, bobKp.publicKey(), shieldId, "health");
+    hfAfter = hfAfterDefend !== null ? Number(hfAfterDefend) / 1e7 : null;
+
+    if (!(repaid > 0) || hfAfter === null || hfAfter < 1.59) {
+      throw new Error(
+        `defend validation failed (repaid=${repaid}, hfAfter=${hfAfter})`
+      );
+    }
+
+    recordStep("defend", {
+      txHash: defendRes.txHash,
+      explorerUrl: defendRes.explorerUrl,
+      repaid,
+      tip,
+      detail: `Keeper Bob defended Shield position (repaid=${repaid.toFixed(2)} tUSDC, tip=${tip.toFixed(2)} tUSDC, HF ${Number(hfBeforeDefend) / 1e7} -> ${hfAfter})`,
+    });
+  }
 
   const result = {
     scenario: "Shield",
@@ -249,6 +258,7 @@ async function main() {
     owner: aliceKp.publicKey(),
     keeper: bobKp.publicKey(),
     ranAt: new Date().toISOString(),
+    ...(noDefend ? { verdict: "PENDING KEEPER", noDefend: true } : {}),
     repaid,
     tip,
     hfInitial: hfInitial !== null ? Number(hfInitial) / 1e7 : null,

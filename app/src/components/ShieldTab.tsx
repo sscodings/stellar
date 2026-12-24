@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEPLOYMENT } from "../oracle";
-import { ReplayJobStatus, ShieldResultJson } from "../replay";
+import {
+  ReplayJobStatus,
+  ShieldReserveSafety,
+  ShieldResultJson,
+  fetchShieldReserveSafety,
+} from "../replay";
 
 const CHAOS_SERVER_URL =
   import.meta.env.VITE_CHAOS_SERVER_URL || "http://127.0.0.1:8787";
@@ -51,6 +56,7 @@ export function ShieldTab() {
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [lastRunFailed, setLastRunFailed] = useState(false);
+  const [reserveSafety, setReserveSafety] = useState<ShieldReserveSafety | null>(null);
   const mountedRef = useRef(true);
 
   const refreshResult = useCallback(async () => {
@@ -61,8 +67,13 @@ export function ShieldTab() {
       if (!res.ok) return;
       const data = await res.json();
       if (mountedRef.current && data.ok) {
-        setShield(data.shield ?? null);
+        const s: ShieldResultJson | null = data.shield ?? null;
+        setShield(s);
         setServerOnline(true);
+        if (s?.shieldId && s?.poolId) {
+          const safety = await fetchShieldReserveSafety(s.shieldId, s.poolId);
+          if (mountedRef.current) setReserveSafety(safety);
+        }
       }
     } catch {
       if (mountedRef.current) setServerOnline(false);
@@ -192,6 +203,15 @@ export function ShieldTab() {
 
         {shield ? (
           <>
+            {reserveSafety && !reserveSafety.sufficientFor30PctDrop && (
+              <div className="alert-error" role="alert" style={{ marginBottom: 12 }}>
+                <strong>Low Reserve Warning:</strong> Current Shield reserve (
+                {fmtUsd(reserveSafety.reserveUsd)} tUSDC, max repay{" "}
+                {fmtUsd(reserveSafety.maxRepayAfterTipUsd)} after tip) could not
+                restore HF to 1.0 after a further 30% collateral price drop (needs{" "}
+                {fmtUsd(reserveSafety.repayNeededFor30PctDropUsd)} tUSDC).
+              </div>
+            )}
             <div className="price-grid" style={{ marginBottom: 14 }}>
               <div className="mini-stat">
                 <span className="stat-label">HF Before Crash</span>

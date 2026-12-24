@@ -4,87 +4,80 @@
   "pool": "B",
   "poolId": "CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6",
   "oracle": "CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4",
-  "shieldId": "CCIJTE5FCTTE24LXSPHJWKMJ4KKHNSPNJYFFYWCCTE7Z2UFDM6YOVFQT",
+  "shieldId": "CBU3P5YJPBSZLQMRAPDHE25G3M6HFNVXYF3Y546JOGNTEQ6QVOYB3TQR",
   "owner": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH",
   "keeper": "GAT657HMHVQM4LP26H2SGBSVQ2REKXYZ7UH7WXG5HOL6CORNJV3CVQ7A",
-  "ranAt": "2026-12-24T07:09:35.656Z",
-  "repaid": 1015.6250045,
-  "tip": 5.078125,
+  "ranAt": "2026-12-24T07:51:44.753Z",
+  "verdict": "PENDING KEEPER",
+  "noDefend": true,
+  "repaid": 0,
+  "tip": 0,
   "hfInitial": 1.7699999,
   "hfBeforeDefend": 1.2749999,
-  "hfAfterDefend": 1.5999999,
+  "hfAfterDefend": null,
   "steps": [
     {
-      "ts": "2026-12-24T07:08:35.689Z",
+      "ts": "2026-12-24T07:50:49.199Z",
       "label": "reset_feeds",
       "txCount": 9,
       "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices"
     },
     {
-      "ts": "2026-12-24T07:08:39.491Z",
+      "ts": "2026-12-24T07:50:54.543Z",
       "label": "upload_shield_wasm",
-      "txHash": "a09748bbf8aa721884ba4ca1fcd112f44b693328c99977e319f2b78f92bd8519",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/a09748bbf8aa721884ba4ca1fcd112f44b693328c99977e319f2b78f92bd8519",
-      "detail": "Uploaded shield_account.wasm (15767 bytes)"
+      "txHash": "9b526a489cad3d41a9fa4c39baa83b6bf1c90ac899572184ed0d8ad0b6fc33e8",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/9b526a489cad3d41a9fa4c39baa83b6bf1c90ac899572184ed0d8ad0b6fc33e8",
+      "detail": "Uploaded shield_account.wasm (15777 bytes)"
     },
     {
-      "ts": "2026-12-24T07:08:44.490Z",
+      "ts": "2026-12-24T07:50:59.349Z",
       "label": "deploy_shield",
-      "txHash": "fedbc041eb823d03dcd03d9784a24953436a47e44c665b9c945ecb3d2fea86e9",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/fedbc041eb823d03dcd03d9784a24953436a47e44c665b9c945ecb3d2fea86e9",
-      "shieldId": "CCIJTE5FCTTE24LXSPHJWKMJ4KKHNSPNJYFFYWCCTE7Z2UFDM6YOVFQT",
-      "detail": "Deployed ShieldAccount CCIJTE5FCTTE24LXSPHJWKMJ4KKHNSPNJYFFYWCCTE7Z2UFDM6YOVFQT"
+      "txHash": "04529d41bae903467d250895b92be66b2f16419dd44880c10519da4cc59d59ea",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/04529d41bae903467d250895b92be66b2f16419dd44880c10519da4cc59d59ea",
+      "shieldId": "CBU3P5YJPBSZLQMRAPDHE25G3M6HFNVXYF3Y546JOGNTEQ6QVOYB3TQR",
+      "detail": "Deployed ShieldAccount CBU3P5YJPBSZLQMRAPDHE25G3M6HFNVXYF3Y546JOGNTEQ6QVOYB3TQR"
     },
     {
-      "ts": "2026-12-24T07:08:49.483Z",
+      "ts": "2026-12-24T07:51:04.127Z",
       "label": "supply_collateral",
-      "txHash": "2ce4a49205c562aa9be75d8b698541e19774ba5d2895fc028019acd64b3f0cb1",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/2ce4a49205c562aa9be75d8b698541e19774ba5d2895fc028019acd64b3f0cb1",
+      "txHash": "7e3349bc4ecc246f895ba25e6795cb7b606f35e75262abafa77a6c78e5157953",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/7e3349bc4ecc246f895ba25e6795cb7b606f35e75262abafa77a6c78e5157953",
       "detail": "Supplied 100,000 tXLM collateral into Pool B via Shield"
     },
     {
-      "ts": "2026-12-24T07:08:54.519Z",
+      "ts": "2026-12-24T07:51:10.748Z",
       "label": "borrow",
-      "txHash": "6d9c833d87e140964bb95d6604a0c088f5b1c571a916225828856ee297f9c714",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6d9c833d87e140964bb95d6604a0c088f5b1c571a916225828856ee297f9c714",
+      "txHash": "92fd3c03b89670ea79699e6cc509d79d664a68415eb69a672542e4a47c178903",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/92fd3c03b89670ea79699e6cc509d79d664a68415eb69a672542e4a47c178903",
       "detail": "Borrowed 5,000 tUSDC via Shield"
     },
     {
-      "ts": "2026-12-24T07:08:59.483Z",
+      "ts": "2026-12-24T07:51:15.500Z",
       "label": "deposit_reserve",
-      "txHash": "21cdf412f35ce51b99112203ecd88e63bd6620adbe195fc4e86d9e02b4ba58b6",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/21cdf412f35ce51b99112203ecd88e63bd6620adbe195fc4e86d9e02b4ba58b6",
+      "txHash": "03fe6fdbcbc89fd42010e79956b20a5cd3e189b093454cf5b333f35bd642419b",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/03fe6fdbcbc89fd42010e79956b20a5cd3e189b093454cf5b333f35bd642419b",
       "detail": "Deposited 1,500 tUSDC into Shield reserve"
     },
     {
-      "ts": "2026-12-24T07:09:29.825Z",
+      "ts": "2026-12-24T07:51:44.420Z",
       "label": "crash_txlm_feeds",
-      "txHash": "5bfb2deab28b37850bbccbee63163952b5a49537e111993d882098ef6b091fe0",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5bfb2deab28b37850bbccbee63163952b5a49537e111993d882098ef6b091fe0",
+      "txHash": "c3389a9a8951daaba8f22bd5484d091ce5e2716551dd967e7be1e15893e05295",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/c3389a9a8951daaba8f22bd5484d091ce5e2716551dd967e7be1e15893e05295",
       "feedTxs": {
         "chaosFeed": {
-          "otherTx": "07b2a6083cffedbb63e378a5283e950748449611d063531feff5890520455f99",
-          "stellarTx": "5bfb2deab28b37850bbccbee63163952b5a49537e111993d882098ef6b091fe0"
+          "otherTx": "e7c8118ccfa0d9a8efcf9c2493c1a29979726f6f162988088149b591093873be",
+          "stellarTx": "c3389a9a8951daaba8f22bd5484d091ce5e2716551dd967e7be1e15893e05295"
         },
         "refFeed1": {
-          "otherTx": "e4f398fa2cd2443cebda063cb33cba26776c8cda8c8c6a8fed94dbe880e2fc9a",
-          "stellarTx": "1ed3eb2a4796983d26e191eb27d1f37ed8862cf8d4d7788d4a8f3a60e832c264"
+          "otherTx": "3804d6ad61e3c9e13719ffc8c102272d1fd627f8b223a6f84c5390be712dcbaa",
+          "stellarTx": "aa045187672563aab7e5582bbc83fcac99aa1b25544ed4bd6295659564cd7733"
         },
         "refFeed2": {
-          "otherTx": "7226c85c707d829bd80e01045b3493a2d196c12df4b1d688a27cd8cb0bf93b3b",
-          "stellarTx": "4b8d24e47bc786d65457474aeafb6339d26123185eb895734488c56b39ec186c"
+          "otherTx": "1dcf75f335be3dca0e4837f3a2d73d2be691d042bb5be81bf0712cef431699e1",
+          "stellarTx": "38aa94fec39841617b978b723fdb3c97a236f686c9bbae9e3a0471eb91aa1cb6"
         }
       },
       "detail": "Lowered chaos_feed, ref_feed_1, ref_feed_2 tXLM price to $0.085"
-    },
-    {
-      "ts": "2026-12-24T07:09:35.655Z",
-      "label": "defend",
-      "txHash": "5cbed8382e82ba62b2f41a2e096de13b38e4feab14a2280ec71c05a4be799800",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/5cbed8382e82ba62b2f41a2e096de13b38e4feab14a2280ec71c05a4be799800",
-      "repaid": 1015.6250045,
-      "tip": 5.078125,
-      "detail": "Keeper Bob defended Shield position (repaid=1015.63 tUSDC, tip=5.08 tUSDC, HF 1.2749999 -> 1.5999999)"
     }
   ]
 }

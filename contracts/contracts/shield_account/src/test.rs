@@ -571,3 +571,48 @@ fn test_owner_repay_above_debt_refunds_excess_without_touching_reserve() {
     assert_eq!(h.usdc_token().balance(&h.shield_id), reserve_amt);
     assert_eq!(h.usdc_token().balance(&h.owner), owner_before - 5_000 * ONE_TOKEN);
 }
+
+#[test]
+#[should_panic]
+fn test_trigger_hf_below_min_rejected_at_construction() {
+    let env = Env::default();
+    let owner = Address::generate(&env);
+    let pool = Address::generate(&env);
+    let oracle = Address::generate(&env);
+    let usdc = Address::generate(&env);
+
+    // trigger_hf < 1.10 (11_000_000) must fail construction
+    env.register(
+        ShieldAccount,
+        (
+            owner,
+            pool,
+            oracle,
+            usdc,
+            10_999_999i128,
+            16_000_000i128,
+            5_000 * ONE_TOKEN,
+            50u32,
+        ),
+    );
+}
+
+#[test]
+fn test_set_params_rejects_trigger_hf_below_min() {
+    let h = setup(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        50,
+        1_500 * ONE_TOKEN,
+    );
+    assert_eq!(
+        h.shield()
+            .try_set_params(&10_900_000, &16_000_000, &(5_000 * ONE_TOKEN), &50),
+        Err(Ok(Error::InvalidParams))
+    );
+    // Boundary 1.10 (11_000_000) succeeds
+    h.shield()
+        .set_params(&11_000_000, &16_000_000, &(5_000 * ONE_TOKEN), &50);
+    assert_eq!(h.shield().get_config().trigger_hf, 11_000_000);
+}

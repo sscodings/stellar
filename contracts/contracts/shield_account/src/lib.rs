@@ -14,6 +14,7 @@ pub const SCALAR_7: i128 = 10_000_000;
 pub const SCALAR_12: i128 = 1_000_000_000_000;
 pub const BPS_DENOM: i128 = 10_000;
 pub const MAX_TIP_BPS: u32 = 100;
+pub const MIN_TRIGGER_HF: i128 = 11_000_000; // 1.10 (7 decimals)
 
 pub const REQ_SUPPLY_COLLATERAL: u32 = 2;
 pub const REQ_WITHDRAW_COLLATERAL: u32 = 3;
@@ -538,7 +539,7 @@ impl ShieldAccount {
         max_repay: i128,
         tip_bps: u32,
     ) -> Result<(), Error> {
-        if trigger_hf <= 0 || target_hf < trigger_hf || max_repay <= 0 {
+        if trigger_hf < MIN_TRIGGER_HF || target_hf < trigger_hf || max_repay <= 0 {
             return Err(Error::InvalidParams);
         }
         if tip_bps > MAX_TIP_BPS {

@@ -298,6 +298,23 @@ Studied on `2026-12-24` after pulling PR #1 (`f2dbad0`).
 - **Full `demo.sh` not re-run a second time end-to-end after fixing `topup.mjs` + `summary.mjs`:** only the affected steps (`topup.mjs`, `s2.mjs B`, `shield.mjs`, `summary.mjs`, `autodefend.mjs --once`) were re-run cleanly (all exited 0). Run `bash scripts/demo.sh` before final submission to verify one uninterrupted exit-0 run.
 - **Unresolved for Step 5:** Chainlink/Pyth testnet/mainnet contract IDs and interfaces, demo video, and final submission packaging.
 
+---
+
+## Step 4 resume, state at start
+
+Recorded on `2026-12-24` before resume edits:
+- **Git:** `main` at `0c17624` (ahead of `origin/main` by 5 commits), working tree clean.
+- **Files present:** `contracts/contracts/shield_factory/{src/lib.rs,src/test.rs}`, `contracts/contracts/shield_account/{src/lib.rs,src/test.rs}`, `scripts/demo.sh`, `replay/results/{summary.html,summary.json,shield.json}`, `replay/shield.mjs`, `keeper/autodefend.mjs`, `app/src/components/{PriceBand.tsx,ShieldTab.tsx}`, `README.md`, `STATUS.md`. `replay/demo.mjs` does not exist (orchestration lives in `scripts/demo.sh` + `replay/summary.mjs`).
+- **`cargo test` at start:** **33 passed; 0 failed** (`bulwark_oracle` 11, `chaos_feed` 1, `shield_account` 19, `shield_factory` 2).
+- **Live factory check:** `shieldFactory = CA3AVJBDFR436GNPY54ZJ6CR5X43VFL42APKYMJ2EUMB3XMGFC6RWQO6`, `count() = 1`, `shields() = ["CA3ESYRGOH7LT7B5Z6V5A4I4Z6QDQG7F4XDZCYQMQRH7IQZS3B64QIY3"]`, `wasm_hash()` = local `shield_account.wasm` sha256 `f18b744bf67366fc01d32c35b08192bc5877162421030d0631d8f54543c18c87`.
+- **Resume additions:**
+  - Added 3 tests (+2 in `shield_account`: `test_daily_cap_accumulates_across_multiple_defends_in_same_window`, `test_defend_tiny_remaining_cap_returns_cap_reached`; +1 in `shield_factory`: `test_factory_multiple_owners_and_pools_and_wasm_hash_auth`), tightened `test_defend_records_oracle_tier_when_present` to parse the XDR `DefendEvent` map and assert `oracle_tier == U32(1)`, and raised `test_property_defend_invariants` from 24 to **40 cases**. Total **`cargo test`: 36 passed; 0 failed**.
+  - Optimized `resetAllMockFeeds` in `replay/lib.mjs` to skip writes for slots already at true price and `< 300 s` old (keeps `>= 600 s` freshness headroom vs `max_age_s = 900`, cutting `demo.sh` from ~906 s to ~405–418 s).
+  - **Two consecutive `bash scripts/demo.sh` runs:**
+    - Run 1: **exit 0, 418 s** — all scenarios matched expected verdicts; S4 spent `1,020.70 tUSDC` (`spent = 2,041.41 / 3,000.00`, `remaining_cap = 958.59`).
+    - Run 2: **exit 1, 405 s** — S1 A/B, S2 A/B, and S3 B passed identically; S4's third `defend()` in the same 24 h window was **legitimately capped live by `daily_cap`** (`repaid = 953.8246124`, `hfAfter = 1.5755619`, live `spent_in_window = 29999999999`, **`remaining_cap = 1` stroop**). Because `hfAfter < 1.59`, `shield.mjs` exited non-zero as coded (and did not overwrite Run 1's `shield.json`).
+
+
 
 
 

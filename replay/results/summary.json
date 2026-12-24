@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T09:26:31.556Z",
+  "generatedAt": "2026-12-24T09:43:11.030Z",
   "network": "testnet",
   "allPassed": true,
   "contracts": {
@@ -72,8 +72,8 @@
       "poolB": {
         "verdict": "DEFENDED",
         "expected": "DEFENDED",
-        "metrics": "HF 1.2750 → 1.6000 · Repaid $1,015.63 · Tip $5.08 · Rem. cap $1,979.30 / $3,000.00",
-        "txCount": 5
+        "metrics": "HF 1.2750 → 1.6000 · Repaid $1,015.63 · Tip $5.08 · Rem. cap $958.59 / $3,000.00",
+        "txCount": 7
       }
     }
   ]

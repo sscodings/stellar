@@ -258,6 +258,8 @@ export async function setFeedPrice(server, deployment, adminKp, feedId, sym, sac
 /**
  * Refresh all mock feeds (chaos_feed, ref_feed_1, ref_feed_2) back to true prices
  * with fresh ledger timestamps so Bulwark starts GREEN and Pool A matches true market.
+ * Skips slots whose on-chain price already matches AND whose timestamp is < 300s old
+ * (leaving >= 600s headroom against max_age_s = 900).
  */
 export async function resetAllMockFeeds(server, deployment, adminKp, log = console.log) {
   const feeds = [
@@ -265,15 +267,62 @@ export async function resetAllMockFeeds(server, deployment, adminKp, log = conso
     { name: "refFeed1", id: deployment.contracts.refFeed1 },
     { name: "refFeed2", id: deployment.contracts.refFeed2 },
   ];
+  const pubkey = adminKp.publicKey();
+  const nowS = Math.floor(Date.now() / 1000);
   const txs = [];
+  let skipped = 0;
+
   for (const sym of Object.keys(TRUE_PRICES)) {
     const sacId = deployment.mockTokens[sym].sac;
     const price14 = TRUE_PRICES[sym].price14;
+    let updatedAny = false;
     for (const f of feeds) {
-      const r = await setFeedPrice(server, deployment, adminKp, f.id, sym, sacId, price14);
-      txs.push({ feed: f.name, asset: sym, priceUsd: TRUE_PRICES[sym].usd, ...r });
+      let otherFresh = false;
+      let stellarFresh = false;
+      try {
+        const [o, s] = await Promise.all([
+          simulateView(server, pubkey, f.id, "lastprice", assetOther(sym)),
+          simulateView(server, pubkey, f.id, "lastprice", assetStellar(sacId)),
+        ]);
+        otherFresh = o && BigInt(o.price) === price14 && nowS - Number(o.timestamp) < 300;
+        stellarFresh = s && BigInt(s.price) === price14 && nowS - Number(s.timestamp) < 300;
+      } catch {
+        otherFresh = false;
+        stellarFresh = false;
+      }
+      if (otherFresh && stellarFresh) {
+        skipped += 2;
+        continue;
+      }
+      const adminScVal = Address.fromString(pubkey).toScVal();
+      const priceScVal = i128ScVal(price14);
+      let otherTx = null;
+      let stellarTx = null;
+      if (!otherFresh) {
+        otherTx = (
+          await submitContractCall(server, deployment, adminKp, f.id, "set_price", adminScVal, assetOther(sym), priceScVal)
+        ).txHash;
+      } else {
+        skipped += 1;
+      }
+      if (!stellarFresh) {
+        stellarTx = (
+          await submitContractCall(server, deployment, adminKp, f.id, "set_price", adminScVal, assetStellar(sacId), priceScVal)
+        ).txHash;
+      } else {
+        skipped += 1;
+      }
+      txs.push({ feed: f.name, asset: sym, priceUsd: TRUE_PRICES[sym].usd, otherTx, stellarTx });
+      updatedAny = true;
     }
-    log(`  reset ${sym} -> $${TRUE_PRICES[sym].usd.toFixed(3)} across chaos_feed, ref_feed_1, ref_feed_2`);
+    log(
+      updatedAny
+        ? `  reset ${sym} -> $${TRUE_PRICES[sym].usd.toFixed(3)} (updated stale/changed slots)`
+        : `  ${sym} already fresh at $${TRUE_PRICES[sym].usd.toFixed(3)} (skipped)`
+    );
+  }
+  if (skipped > 0 && txs.length === 0) {
+    log(`  (all ${skipped} feed slots already fresh at true prices)`);
   }
   return txs;
 }

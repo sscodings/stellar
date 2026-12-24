@@ -753,7 +753,7 @@ fn test_daily_cap_partial_repay_cap_reached_and_rollover() {
     h.oracle()
         .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
 
-    // First defend spends at most 500 USDC (repay + tip), capped by daily_cap
+    // First defend spends at most 50 USDC (repay + tip), capped by daily_cap
     let res1 = h.shield().defend(&h.keeper);
     let spend1 = res1.repaid + res1.tip;
     assert!(res1.repaid > 0);
@@ -827,7 +827,91 @@ fn test_defend_records_oracle_tier_when_present() {
 
     let res = h.shield().defend(&h.keeper);
     assert!(res.repaid > 0);
-    assert!(!h.env.events().all().events().is_empty());
+    // Verify published DefendEvent actually contains oracle_tier = Some(1) (AMBER).
+    let evs = h.env.events().all();
+    assert!(!evs.events().is_empty());
+    let mut found_tier = false;
+    for ev in evs.events().iter() {
+        let soroban_sdk::xdr::ContractEventBody::V0(body) = &ev.body;
+        if let soroban_sdk::xdr::ScVal::Map(Some(entries)) = &body.data {
+            for entry in entries.iter() {
+                if let (
+                    soroban_sdk::xdr::ScVal::Symbol(k),
+                    soroban_sdk::xdr::ScVal::U32(v),
+                ) = (&entry.key, &entry.val)
+                {
+                    if k.as_slice() == b"oracle_tier" && *v == 1 {
+                        found_tier = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(found_tier, "DefendEvent missing oracle_tier = Some(1)");
+}
+
+#[test]
+fn test_daily_cap_accumulates_across_multiple_defends_in_same_window() {
+    // max_repay = 20 USDC, daily_cap = 35 USDC, tip = 50 bps (0.5%).
+    // Call 1: repays 20, tip 0.10 -> spent = 20.10, remaining = 14.90
+    // Call 2: fits remaining 14.90 -> repays ~14.8258706, tip ~0.0741293, spent <= 35.00
+    // Call 3: returns Error::CapReached
+    let cap = 35 * ONE_TOKEN;
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        20 * ONE_TOKEN,
+        50,
+        3_000 * ONE_TOKEN,
+        cap,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+
+    let r1 = h.shield().defend(&h.keeper);
+    let s1 = r1.repaid + r1.tip;
+    assert_eq!(r1.repaid, 20 * ONE_TOKEN);
+    assert_eq!(r1.tip, 100_000 * 10); // 0.10 USDC
+    assert_eq!(h.shield().spent_in_window(), s1);
+    assert_eq!(h.shield().remaining_cap(), cap - s1);
+
+    let r2 = h.shield().defend(&h.keeper);
+    let s2 = r2.repaid + r2.tip;
+    assert!(r2.repaid > 0);
+    assert!(r2.repaid < 15 * ONE_TOKEN);
+    assert!(s1 + s2 <= cap);
+    assert_eq!(h.shield().spent_in_window(), s1 + s2);
+    assert!(h.shield().remaining_cap() <= 10);
+
+    // Still unhealthy (HF ~1.284 < 1.30), so call 3 hits CapReached
+    assert!(h.shield().health().unwrap() < 13_000_000);
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+}
+
+#[test]
+fn test_defend_tiny_remaining_cap_returns_cap_reached() {
+    // 1 stroop daily_cap cannot pay repay>=1 + tip>=0 with 100 bps, or after 1 stroop spent returns CapReached.
+    let h = setup_with_cap(
+        13_000_000,
+        16_000_000,
+        5_000 * ONE_TOKEN,
+        100,
+        1_000 * ONE_TOKEN,
+        1,
+        false,
+    );
+    h.oracle()
+        .set_price(&Asset::Stellar(h.xlm.clone()), &Some(XLM_CRASH_14));
+    assert_eq!(
+        h.shield().try_defend(&h.keeper),
+        Err(Ok(Error::CapReached))
+    );
+    assert_eq!(h.shield().get_reserve(), 1_000 * ONE_TOKEN);
+    assert_eq!(h.shield().spent_in_window(), 0);
 }
 
 // ---- Step 4: Reserve divergence & keeper redirect tests ----
@@ -913,7 +997,7 @@ fn test_property_defend_invariants() {
         seed
     };
 
-    for _case in 0..24 {
+    for _case in 0..40 {
         let trigger_hf = 11_000_000 + ((next() % 4_000_000) as i128); // 1.10 .. 1.50
         let target_hf = trigger_hf + ((next() % 4_000_000) as i128); // >= trigger_hf
         let max_repay = (100 + (next() % 4_900)) as i128 * ONE_TOKEN;
@@ -958,6 +1042,11 @@ fn test_property_defend_invariants() {
             assert!(spend <= reserve_before);
             assert!(spend <= rem_cap_before);
             assert!(h.shield().spent_in_window() <= daily_cap);
+            assert_eq!(
+                h.shield().remaining_cap(),
+                daily_cap - h.shield().spent_in_window()
+            );
+            assert!(h.usdc_token().balance(&h.shield_id) >= h.shield().get_reserve());
             assert!(res.repaid <= max_repay);
             assert_eq!(h.usdc_token().balance(&h.keeper), res.tip);
         } else {

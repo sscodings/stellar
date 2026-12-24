@@ -4,17 +4,17 @@
   "pool": "A",
   "poolId": "CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG",
   "oracle": "chaos_feed",
-  "ranAt": "2026-12-24T09:14:49.271Z",
+  "ranAt": "2026-12-24T09:39:49.576Z",
   "verdict": "ALICE LIQUIDATABLE",
-  "initialHealthFactor": 1.769999998407,
-  "afterDropHealthFactor": 0.9734999924067002,
+  "initialHealthFactor": 1.7699999999646001,
+  "afterDropHealthFactor": 0.9734999907517502,
   "oraclePriceAfterDrop": 0.0649,
   "oracleDiag": null,
   "auctionAttempt": {
     "succeeded": true,
-    "txHash": "6a7a097ce4b35fb30467e7f3ffa07a7eb7a650d4051bc20a5e93bbc853f72f4f",
-    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6a7a097ce4b35fb30467e7f3ffa07a7eb7a650d4051bc20a5e93bbc853f72f4f",
-    "block": 6416007
+    "txHash": "e48ffc9eb4bbc14efada7c6e532d775e4d9d2141558a44bedd7f53abc07bf9aa",
+    "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e48ffc9eb4bbc14efada7c6e532d775e4d9d2141558a44bedd7f53abc07bf9aa",
+    "block": 6416307
   },
   "afterDropState": {
     "poolId": "CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG",
@@ -27,7 +27,7 @@
     },
     "availableLiquidity": {
       "tUSTRY": 113003,
-      "tUSDC": 555898.3714626001,
+      "tUSDC": 555899.5437198001,
       "tXLM": 600000
     },
     "positions": {
@@ -39,7 +39,7 @@
       "tUSDC": {
         "supply": 0,
         "collateral": 0,
-        "liabilities": 5000.000039
+        "liabilities": 5000.0000475
       },
       "tXLM": {
         "supply": 0,
@@ -48,49 +48,49 @@
       }
     },
     "totalSupplied": 6490,
-    "totalBorrowed": 5000.000039,
+    "totalBorrowed": 5000.0000475,
     "totalEffectiveCollateral": 4867.5,
-    "totalEffectiveLiabilities": 5000.000039,
-    "borrowCap": -132.50003899999956,
-    "borrowLimit": 1.0272213742167435,
-    "healthFactor": 0.9734999924067002
+    "totalEffectiveLiabilities": 5000.0000475,
+    "borrowCap": -132.5000474999997,
+    "borrowLimit": 1.02722137596302,
+    "healthFactor": 0.9734999907517502
   },
   "steps": [
     {
-      "ts": "2026-12-24T09:14:29.115Z",
+      "ts": "2026-12-24T09:39:26.963Z",
       "label": "reset_feeds",
       "detail": "Reset chaos_feed, ref_feed_1, ref_feed_2 to true prices (tXLM $0.118, tUSDC $1.00, tUSTRY $1.06)",
-      "txCount": 9
+      "txCount": 1
     },
     {
-      "ts": "2026-12-24T09:14:36.383Z",
+      "ts": "2026-12-24T09:39:35.852Z",
       "label": "open_alice_position",
-      "txHash": "7c1bd50094e0096e9cd7532c24f6ba17614006b18087854e8d37fd3c82771a47",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/7c1bd50094e0096e9cd7532c24f6ba17614006b18087854e8d37fd3c82771a47",
+      "txHash": "ff6664ac91f08994bfbf78fc830f9d6dbb545b009324dcc95417c6168ca294e3",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ff6664ac91f08994bfbf78fc830f9d6dbb545b009324dcc95417c6168ca294e3",
       "detail": "Alice supplied 100,000 tXLM & borrowed 5,000 tUSDC (HF=1.7700)",
-      "healthFactor": 1.769999998407
+      "healthFactor": 1.7699999999646001
     },
     {
-      "ts": "2026-12-24T09:14:43.636Z",
+      "ts": "2026-12-24T09:39:44.897Z",
       "label": "drop_thin_feed",
-      "txHash": "404620f399cec7252a56dd085bec9bea9f061b3bbb0df4decf780a9561d46386",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/404620f399cec7252a56dd085bec9bea9f061b3bbb0df4decf780a9561d46386",
-      "otherTxHash": "ddc5b5d26e09eb51034503066fac91dac38957e467f4c879de1134d74e9c734f",
+      "txHash": "32a49cabef2801326eb8bec640e71e24a94407901e6673dd03f1179fe534e94d",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/32a49cabef2801326eb8bec640e71e24a94407901e6673dd03f1179fe534e94d",
+      "otherTxHash": "8fbeede35e067ffddd2c16fbb57b94495dbe0f282b64a443f07eb7ce51dbcd64",
       "detail": "Dropped chaos_feed tXLM price by 45% ($0.118 -> $0.0649)"
     },
     {
-      "ts": "2026-12-24T09:14:44.754Z",
+      "ts": "2026-12-24T09:39:46.035Z",
       "label": "inspect_after_drop",
       "detail": "Pool sees tXLM=$0.0649, Alice HF=0.9735",
       "tXlmPrice": 0.0649,
-      "healthFactor": 0.9734999924067002,
+      "healthFactor": 0.9734999907517502,
       "oracleDiag": null
     },
     {
-      "ts": "2026-12-24T09:14:49.271Z",
+      "ts": "2026-12-24T09:39:49.576Z",
       "label": "liquidation_auction",
-      "txHash": "6a7a097ce4b35fb30467e7f3ffa07a7eb7a650d4051bc20a5e93bbc853f72f4f",
-      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6a7a097ce4b35fb30467e7f3ffa07a7eb7a650d4051bc20a5e93bbc853f72f4f",
+      "txHash": "e48ffc9eb4bbc14efada7c6e532d775e4d9d2141558a44bedd7f53abc07bf9aa",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e48ffc9eb4bbc14efada7c6e532d775e4d9d2141558a44bedd7f53abc07bf9aa",
       "detail": "LIQUIDATION AUCTION CREATED against Alice (50% of position)!"
     }
   ]

@@ -353,3 +353,55 @@ fn test_factory_validation_owner_auth_and_no_admin_backdoor() {
     }]);
     assert!(shield.try_pause().is_err());
 }
+
+#[test]
+fn test_factory_multiple_owners_and_pools_and_wasm_hash_auth() {
+    let env = Env::default();
+    env.cost_estimate().budget().reset_unlimited();
+    let admin = Address::generate(&env);
+    let stranger = Address::generate(&env);
+    let owner1 = Address::generate(&env);
+    let owner2 = Address::generate(&env);
+    let pool1 = Address::generate(&env);
+    let pool2 = Address::generate(&env);
+    let oracle = Address::generate(&env);
+    let usdc = Address::generate(&env);
+
+    let wasm_hash = env.deployer().upload_contract_wasm(shield_wasm::WASM);
+    let factory_id = env.register(ShieldFactory, (&admin, &wasm_hash));
+    let factory = ShieldFactoryClient::new(&env, &factory_id);
+
+    env.mock_all_auths();
+    let s11 = factory.create(&owner1, &pool1, &oracle, &usdc, &13_000_000, &16_000_000, &(5_000 * ONE_TOKEN), &50, &(3_000 * ONE_TOKEN));
+    let s12 = factory.create(&owner1, &pool2, &oracle, &usdc, &13_000_000, &16_000_000, &(5_000 * ONE_TOKEN), &50, &(3_000 * ONE_TOKEN));
+    let s21 = factory.create(&owner2, &pool1, &oracle, &usdc, &13_000_000, &16_000_000, &(5_000 * ONE_TOKEN), &50, &(3_000 * ONE_TOKEN));
+
+    assert_ne!(s11, s12);
+    assert_ne!(s11, s21);
+    assert_ne!(s12, s21);
+    assert_eq!(factory.count(), 3);
+    assert_eq!(factory.shields().len(), 3);
+    assert_eq!(factory.shield_of(&owner1, &pool1), Some(s11.clone()));
+    assert_eq!(factory.shield_of(&owner1, &pool2), Some(s12));
+    assert_eq!(factory.shield_of(&owner2, &pool1), Some(s21));
+
+    // Non-admin cannot rotate wasm hash
+    let new_hash = soroban_sdk::BytesN::from_array(&env, &[7u8; 32]);
+    env.set_auths(&[]);
+    env.mock_auths(&[MockAuth {
+        address: &stranger,
+        invoke: &MockAuthInvoke {
+            contract: &factory_id,
+            fn_name: "set_wasm_hash",
+            args: soroban_sdk::vec![&env, new_hash.clone().into_val(&env)],
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(factory.try_set_wasm_hash(&new_hash).is_err());
+
+    // Admin can rotate wasm hash for future deployments without affecting existing Shields
+    env.mock_all_auths();
+    factory.set_wasm_hash(&new_hash);
+    assert_eq!(factory.wasm_hash(), new_hash);
+    assert_eq!(shield_wasm::Client::new(&env, &s11).get_config().owner, owner1);
+}

@@ -1113,6 +1113,12 @@ code {
   color: var(--muted);
 }
 
+.verdict-failed {
+  background: rgba(143, 160, 181, 0.16);
+  color: var(--text);
+  border: 1px solid rgba(143, 160, 181, 0.45);
+}
+
 .verdict-detail {
   margin-top: 6px;
   font-size: 12.5px;

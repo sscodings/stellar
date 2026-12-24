@@ -22,7 +22,8 @@ oracle-shield/
 ├── contracts/
 │   └── contracts/
 │       ├── bulwark_oracle/   # SEP-40 aggregating oracle contract + tests
-│       └── chaos_feed/       # DEMO ONLY controllable test feed + tests
+│       ├── chaos_feed/       # DEMO ONLY controllable test feed + tests
+│       └── shield_account/   # Single-owner Shield Account contract + tests
 ├── deployments/
 │   └── testnet.json          # Public testnet IDs (oracles, mock tokens, Blend stack, Pools A & B)
 ├── scripts/
@@ -38,6 +39,7 @@ oracle-shield/
 │   ├── lib.mjs               # Shared Blend SDK + feed helpers
 │   ├── s1.mjs                # YieldBlox ×100 over-borrow replay (A | B)
 │   ├── s2.mjs                # −45% mirror wrongful liquidation replay (A | B)
+│   ├── shield.mjs            # Shield Account honest crash defense replay (Pool B)
 │   ├── reset.mjs             # Reset mock feeds & clean user positions
 │   ├── refresh.mjs           # Refresh ref_feed_1 & ref_feed_2 timestamps
 │   ├── experiments.mjs       # 4 Shield design experiments (results -> replay/results/experiments.json)
@@ -105,6 +107,28 @@ node replay/experiments.mjs
 
 Result JSONs are written to `replay/results/`.
 
+## Step 3 — Shield Account (`shield_account`)
+
+`shield_account` is a single-owner Soroban smart account that owns a Blend v2 position and lets any keeper rescue it during an honest price crash without giving the keeper custody of collateral or borrow rights:
+
+- **Owner-only:** `supply_collateral`, `borrow`, `repay` (refunds any excess above debt to `owner`), `withdraw_collateral`, `deposit_reserve`, `withdraw_reserve`, `set_params`, `pause`, `unpause`.
+- **Permissionless:** `health()` and `defend(keeper)`.
+- **`defend(keeper)` behavior:**
+  - Does nothing unless `health() < trigger_hf`.
+  - Fails safely when paused, when the oracle returns `None` (`RED`), or when the reserve is empty.
+  - Computes the `Repay` amount needed to restore `target_hf`, capped by `max_repay`, current debt, and `reserve` (with `repay + tip <= reserve`, `tip_bps <= 100`).
+  - Bundles `DeleteLiquidationAuction` with `Repay` in the same `pool.submit()` if an open liquidation auction exists.
+  - Emits `DefendEvent` on every call.
+
+Run the Pool B honest-crash replay on testnet:
+
+```bash
+cd ~/oracle-shield
+node replay/shield.mjs
+```
+
+The script deploys a fresh `ShieldAccount` on Pool B, supplies `100,000` tXLM, borrows `5,000` tUSDC, funds a `1,500` tUSDC reserve, lowers all three tXLM feeds to `$0.085` (HF `1.77 -> 1.275`), calls `defend(bob)`, verifies `repaid > 0` and `hfAfter >= 1.59`, and writes `replay/results/shield.json`.
+
 ## Run the Live Dashboard (Oracle Guard + Exploit Replay)
 
 Terminal 1 — local signing & replay server (`127.0.0.1:8787`, CORS limited to Vite dev origins; reads signing keys at runtime via `stellar keys show <name>` or `<NAME>_SECRET` env var):
@@ -124,6 +148,13 @@ export NODE_OPTIONS="--dns-result-order=ipv4first --no-network-family-autoselect
 cd ~/oracle-shield/app
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
+
+## Limitations
+
+- **Mock feeds for mock tokens:** `chaos_feed`, `ref_feed_1`, and `ref_feed_2` are controllable demo stand-ins used for mock pool tokens (`tUSTRY`, `tUSDC`, `tXLM`) in Pools A & B and Shield replays.
+- **Oracle timestamp aggregation:** `bulwark_oracle` currently reports the newest agreeing source timestamp in `lastprice` rather than the oldest agreeing timestamp.
+- **Not audited:** `bulwark_oracle`, `chaos_feed`, and `shield_account` have not undergone a formal security audit.
+- **Testnet only:** All deployments, scripts, and dashboard configurations target Stellar Testnet.
 
 ## Safety Notes
 

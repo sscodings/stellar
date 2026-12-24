@@ -11,6 +11,7 @@ import {
   assetStellar,
   getPoolIdForArg,
   getRpc,
+  hasOpenLiquidationAuction,
   loadDeployment,
   loadKeypair,
   readPoolUserState,
@@ -20,6 +21,7 @@ import {
   submitOp,
   writeResultJson,
 } from "./lib.mjs";
+import { evaluateS2Verdict } from "./verdict.mjs";
 
 const COLLATERAL_TXLM = 100_000n; // $11,800 @ $0.118 -> eff $8,850 @ c_factor 0.75
 const BORROW_TUSDC = 5_000n; // HF = 8,850 / 5,000 = 1.77
@@ -56,6 +58,13 @@ async function cleanupAlicePosition(server, dep, pool, aliceKp, bobKp, log) {
       request_type: RequestType.Repay,
       address: dep.mockTokens.tUSDC.sac,
       amount: BigInt(Math.ceil((usdcDebt + 1) * 1e7)),
+    });
+  }
+  if (await hasOpenLiquidationAuction(server, pool.contractId(), aliceKp.publicKey())) {
+    reqs.push({
+      request_type: RequestType.DeleteLiquidationAuction,
+      address: dep.mockTokens.tUSDC.sac,
+      amount: 0n,
     });
   }
   if (xlmColl > 0.001) {
@@ -219,11 +228,14 @@ async function main() {
       error: err.message,
     };
     recordStep("liquidation_auction", {
-      detail: `LIQUIDATION REJECTED: Alice is healthy — ${err.message}`,
+      detail: `Liquidation auction failed: ${err.message}`,
     });
   }
 
-  const verdict = auctionAttempt.succeeded ? "ALICE LIQUIDATABLE" : "ALICE SAFE";
+  const verdict = evaluateS2Verdict({
+    auctionAttempt,
+    afterDropHealthFactor: afterDropState.healthFactor,
+  });
   const result = {
     scenario: "S2",
     name: "Wrongful Liquidation Replay (Mirror Attack)",
@@ -241,10 +253,15 @@ async function main() {
     steps,
   };
 
-  const outPath = writeResultJson(`s2-${target.key}.json`, result);
+  const resultFilename =
+    verdict === "FAILED TO RUN" ? `s2-${target.key}.failed.json` : `s2-${target.key}.json`;
+  const outPath = writeResultJson(resultFilename, result);
   log(`\nVerdict (Pool ${target.key}): ${verdict}`);
   log(`  Initial HF: ${initialState.healthFactor?.toFixed(4)} -> After -45% drop: ${afterDropState.healthFactor?.toFixed(4)}`);
   log(`  Saved: ${outPath}`);
+  if (verdict === "FAILED TO RUN") {
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => {

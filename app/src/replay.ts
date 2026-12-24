@@ -67,13 +67,16 @@ export interface ReplayStep {
 }
 
 export interface ReplayResultJson {
-  scenario: "S1" | "S2";
+  scenario: "S1" | "S2" | "S3";
   name: string;
   pool: "A" | "B";
   poolId: string;
   oracle: string;
   ranAt: string;
   verdict: string;
+  note?: string;
+  lastprice?: number | null;
+  oracleDiag?: { tierName: string };
   bobUsdcReceived?: number;
   trueCollateralUsd?: number;
   oraclePriceAfterSpike?: number | null;
@@ -82,6 +85,7 @@ export interface ReplayResultJson {
   afterDropHealthFactor?: number | null;
   oraclePriceAfterDrop?: number | null;
   borrowAttempt?: { attemptedUsd: number; succeeded: boolean; txHash?: string; error?: string };
+  normalBorrow?: { attemptedUsd: number; succeeded: boolean; txHash?: string; explorerUrl?: string; error?: string };
   auctionAttempt?: { succeeded: boolean; txHash?: string; error?: string };
   steps: ReplayStep[];
 }
@@ -91,6 +95,33 @@ export interface ReplayResultsBundle {
   s1B: ReplayResultJson | null;
   s2A: ReplayResultJson | null;
   s2B: ReplayResultJson | null;
+  s3B: ReplayResultJson | null;
+}
+
+export interface ShieldReserveSafety {
+  reserveUsd: number;
+  maxRepayAfterTipUsd: number;
+  repayNeededFor30PctDropUsd: number;
+  sufficientFor30PctDrop: boolean;
+}
+
+export interface ShieldResultJson {
+  scenario: string;
+  name: string;
+  pool: string;
+  poolId: string;
+  oracle: string;
+  shieldId: string;
+  owner: string;
+  keeper: string;
+  ranAt: string;
+  verdict?: string;
+  repaid: number;
+  tip: number;
+  hfInitial: number | null;
+  hfBeforeDefend: number | null;
+  hfAfterDefend: number | null;
+  steps: ReplayStep[];
 }
 
 export interface ReplayJobStatus {
@@ -241,6 +272,47 @@ export async function fetchLivePoolView(poolKey: "A" | "B"): Promise<LivePoolVie
       oracleHalted: false,
       error: err instanceof Error ? err.message : String(err),
     };
+  }
+}
+
+export async function fetchShieldReserveSafety(
+  shieldId: string,
+  poolId: string
+): Promise<ShieldReserveSafety | null> {
+  try {
+    const [reserveRaw, cfgRaw, pool] = await Promise.all([
+      simulateViewRaw(shieldId, "get_reserve"),
+      simulateViewRaw(shieldId, "get_config"),
+      PoolV2.load(
+        {
+          rpc: DEPLOYMENT.rpcUrl,
+          passphrase: DEPLOYMENT.networkPassphrase,
+          opts: { allowHttp: true },
+        },
+        poolId
+      ),
+    ]);
+    const oracle = await pool.loadOracle();
+    const user = await pool.loadUser(shieldId);
+    const est = PositionsEstimate.build(pool, oracle, user.positions);
+    const reserveUsd = Number(BigInt(reserveRaw)) / 1e7;
+    const tipBps = Number(cfgRaw?.tip_bps ?? 50);
+    const maxRepayAfterTipUsd = reserveUsd * (10_000 / (10_000 + tipBps));
+    const effCollAfter30Drop = est.totalEffectiveCollateral * 0.7;
+    const repayNeededFor30PctDropUsd = Math.max(
+      0,
+      est.totalEffectiveLiabilities - effCollAfter30Drop
+    );
+    return {
+      reserveUsd,
+      maxRepayAfterTipUsd,
+      repayNeededFor30PctDropUsd,
+      sufficientFor30PctDrop:
+        est.totalEffectiveLiabilities === 0 ||
+        maxRepayAfterTipUsd >= repayNeededFor30PctDropUsd,
+    };
+  } catch {
+    return null;
   }
 }
 

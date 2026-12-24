@@ -13,6 +13,7 @@ import {
 } from "./oracle";
 import { PriceBand } from "./components/PriceBand";
 import { ExploitReplay } from "./components/ExploitReplay";
+import { ShieldTab } from "./components/ShieldTab";
 
 const POLL_INTERVAL_MS = 5000;
 const HISTORY_LIMIT = 30;
@@ -41,7 +42,7 @@ function shortId(id: string): string {
 }
 
 export default function App() {
-  const [mainView, setMainView] = useState<"oracle" | "replay">("oracle");
+  const [mainView, setMainView] = useState<"oracle" | "replay" | "shield">("oracle");
   const [assetKey, setAssetKey] = useState<"XLM" | "REDTEST">("XLM");
   const [snapshot, setSnapshot] = useState<OracleSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -174,7 +175,7 @@ export default function App() {
 
   const contractLinks = [
     { label: "Bulwark Oracle", id: DEPLOYMENT.contracts.bulwarkOracle },
-    { label: "ChaosFeed", id: DEPLOYMENT.contracts.chaosFeed },
+    { label: "ChaosFeed (demo stand-in)", id: DEPLOYMENT.contracts.chaosFeed },
     { label: "Reflector", id: DEPLOYMENT.contracts.reflector },
     { label: "RedStone", id: DEPLOYMENT.contracts.redstoneMulti },
   ];
@@ -261,10 +262,20 @@ export default function App() {
           >
             Exploit Replay (Pool A vs B)
           </button>
+          <button
+            role="tab"
+            aria-selected={mainView === "shield"}
+            className={mainView === "shield" ? "tab active" : "tab"}
+            onClick={() => setMainView("shield")}
+          >
+            Shield
+          </button>
         </div>
 
         {mainView === "replay" ? (
           <ExploitReplay />
+        ) : mainView === "shield" ? (
+          <ShieldTab />
         ) : (
           <>
 

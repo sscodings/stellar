@@ -154,22 +154,24 @@ const server = http.createServer(async (req, res) => {
       s1B: readJsonIfExists(path.join(RESULTS_DIR, "s1-B.json")),
       s2A: readJsonIfExists(path.join(RESULTS_DIR, "s2-A.json")),
       s2B: readJsonIfExists(path.join(RESULTS_DIR, "s2-B.json")),
+      s3B: readJsonIfExists(path.join(RESULTS_DIR, "s3-B.json")),
+      shield: readJsonIfExists(path.join(RESULTS_DIR, "shield.json")),
       experiments: readJsonIfExists(path.join(RESULTS_DIR, "experiments.json")),
     });
     return;
   }
 
-  // POST /replay/s1?pool=A|B, /replay/s2?pool=A|B, /replay/reset
-  const replayMatch = /^\/replay\/(s1|s2|reset)$/.exec(url.pathname);
+  // POST /replay/s1?pool=A|B, /replay/s2?pool=A|B, /replay/s3, /replay/reset, /replay/shield
+  const replayMatch = /^\/replay\/(s1|s2|s3|reset|shield)$/.exec(url.pathname);
   if (req.method === "POST" && replayMatch) {
     if (busy || replayState.running) {
       sendJson(res, 409, { ok: false, error: "Another transaction or replay job is already running." });
       return;
     }
     const job = replayMatch[1];
-    if (job === "reset") {
+    if (job === "reset" || job === "shield" || job === "s3") {
       busy = true;
-      startReplayJob("reset", null, path.join(ROOT_DIR, "replay/reset.mjs"));
+      startReplayJob(job, job === "s3" ? "B" : null, path.join(ROOT_DIR, `replay/${job}.mjs`));
       sendJson(res, 202, { ok: true, ...replayState });
       return;
     }
@@ -221,5 +223,5 @@ server.listen(PORT, HOST, () => {
   console.log(`Bulwark local keeper server listening on http://${HOST}:${PORT}`);
   console.log(`CORS allowed origins: ${[...ALLOWED_ORIGINS].join(", ")}`);
   console.log("Endpoints: GET /health, POST /chaos/{spike|drop|stale|reset}");
-  console.log("           GET /replay/{status|results}, POST /replay/{s1|s2}?pool=A|B, POST /replay/reset");
+  console.log("           GET /replay/{status|results}, POST /replay/{s1|s2}?pool=A|B, POST /replay/{s3|reset|shield}");
 });

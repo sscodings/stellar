@@ -364,6 +364,22 @@ export async function readTokenBalance(server, pubkey, sacId, holder) {
   return BigInt(val);
 }
 
+export async function hasOpenLiquidationAuction(server, poolId, userPubkey) {
+  try {
+    const data = await simulateView(
+      server,
+      userPubkey,
+      poolId,
+      "get_auction",
+      xdr.ScVal.scvU32(0),
+      Address.fromString(userPubkey).toScVal()
+    );
+    return Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
 export function writeResultJson(filename, data) {
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
   const outPath = path.join(RESULTS_DIR, filename);

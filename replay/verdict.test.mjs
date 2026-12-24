@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { evaluateS1Verdict, evaluateS2Verdict, hasContractError } from "./verdict.mjs";
+import {
+  evaluateS1Verdict,
+  evaluateS2Verdict,
+  evaluateS3Verdict,
+  hasContractError,
+  hasWasmVmInvalidAction,
+} from "./verdict.mjs";
 
 describe("hasContractError", () => {
   it("matches exact Soroban contract error code", () => {
@@ -221,6 +227,109 @@ describe("evaluateS2Verdict", () => {
           error: "Simulation failed: HostError: Error(Contract, #1211)",
         },
         afterDropHealthFactor: Number.NaN,
+      }),
+      "FAILED TO RUN"
+    );
+  });
+});
+
+describe("hasWasmVmInvalidAction", () => {
+  it("matches Error(WasmVm, InvalidAction)", () => {
+    assert.equal(
+      hasWasmVmInvalidAction("Simulation failed: HostError: Error(WasmVm, InvalidAction)"),
+      true
+    );
+    assert.equal(
+      hasWasmVmInvalidAction("Simulation failed: HostError: Error(Contract, #1205)"),
+      false
+    );
+    assert.equal(hasWasmVmInvalidAction(undefined), false);
+  });
+});
+
+describe("evaluateS3Verdict", () => {
+  it("returns BLOCKED: NO SECOND SOURCE when tier is RED, lastprice is null, and borrow fails with InvalidAction", () => {
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "RED",
+        lastprice: null,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: false,
+          error: "Simulation failed: HostError: Error(WasmVm, InvalidAction)",
+        },
+      }),
+      "BLOCKED: NO SECOND SOURCE"
+    );
+  });
+
+  it("returns FAILED TO RUN if tier is not RED", () => {
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "AMBER",
+        lastprice: null,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: false,
+          error: "Simulation failed: HostError: Error(WasmVm, InvalidAction)",
+        },
+      }),
+      "FAILED TO RUN"
+    );
+  });
+
+  it("returns FAILED TO RUN if lastprice is not null", () => {
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "RED",
+        lastprice: 1.06,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: false,
+          error: "Simulation failed: HostError: Error(WasmVm, InvalidAction)",
+        },
+      }),
+      "FAILED TO RUN"
+    );
+  });
+
+  it("returns FAILED TO RUN on wrong error code or RPC timeout", () => {
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "RED",
+        lastprice: null,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: false,
+          error: "Simulation failed: HostError: Error(Contract, #1205)",
+        },
+      }),
+      "FAILED TO RUN"
+    );
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "RED",
+        lastprice: null,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: false,
+          error: "fetch failed: ETIMEDOUT",
+        },
+      }),
+      "FAILED TO RUN"
+    );
+  });
+
+  it("returns FAILED TO RUN if borrow succeeded", () => {
+    assert.equal(
+      evaluateS3Verdict({
+        tierName: "RED",
+        lastprice: null,
+        borrowAttempt: {
+          attemptedUsd: 939141,
+          succeeded: true,
+          txHash: "abc",
+        },
       }),
       "FAILED TO RUN"
     );

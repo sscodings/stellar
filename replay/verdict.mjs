@@ -58,3 +58,28 @@ export function evaluateS2Verdict({ auctionAttempt, afterDropHealthFactor }) {
 
   return "FAILED TO RUN";
 }
+
+export function hasWasmVmInvalidAction(errorMessage) {
+  if (typeof errorMessage !== "string") return false;
+  return /Error\(WasmVm,\s*InvalidAction\)/.test(errorMessage);
+}
+
+/**
+ * Evaluate S3 (Single-Source RED Fail-Closed Replay) verdict.
+ *
+ * - "BLOCKED: NO SECOND SOURCE": tier is "RED", lastprice is null (None),
+ *   AND borrowAttempt failed with Error(WasmVm, InvalidAction).
+ * - "FAILED TO RUN": everything else.
+ */
+export function evaluateS3Verdict({ tierName, lastprice, borrowAttempt }) {
+  if (
+    tierName === "RED" &&
+    lastprice === null &&
+    borrowAttempt?.succeeded === false &&
+    hasWasmVmInvalidAction(borrowAttempt.error)
+  ) {
+    return "BLOCKED: NO SECOND SOURCE";
+  }
+
+  return "FAILED TO RUN";
+}

@@ -44,7 +44,9 @@ function shortId(id: string): string {
 
 export default function App() {
   const [mainView, setMainView] = useState<"oracle" | "replay" | "shield">("oracle");
-  const [assetKey, setAssetKey] = useState<AssetKey>("BTC");
+  const [assetKey, setAssetKey] = useState<AssetKey>(() =>
+    DEPLOYMENT.contracts.bulwarkOracleV2 ? "BTC" : "XLM"
+  );
   const [snapshot, setSnapshot] = useState<OracleSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,10 @@ export default function App() {
         setSnapshot(snap);
         setError(null);
         setLoading(false);
-        if (key === "BTC" || key === "BTCDEMO") {
+        const trackHistory = DEPLOYMENT.contracts.bulwarkOracleV2
+          ? key === "BTC" || key === "BTCDEMO"
+          : key === "XLM";
+        if (trackHistory) {
           setHistory((prev) => {
             const entry: HistoryEntry = {
               tsMs: snap.fetchedAtMs,
@@ -586,7 +591,10 @@ export default function App() {
 
                 <div className="card">
                   <div className="card-head">
-                    <h2>Tier History (BTC / BTCDEMO)</h2>
+                    <h2>
+                      Tier History (
+                      {DEPLOYMENT.contracts.bulwarkOracleV2 ? "BTC / BTCDEMO" : "XLM"})
+                    </h2>
                     <span className="card-hint">
                       Last {HISTORY_LIMIT} readings (in memory)
                     </span>

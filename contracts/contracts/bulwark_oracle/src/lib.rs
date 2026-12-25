@@ -2,17 +2,20 @@
 
 //! Bulwark Oracle — a SEP-40-compatible multi-source aggregating oracle for Blend pools.
 //!
-//! Reads prices from several independent on-chain oracles (SEP-40 feeds and RedStone
-//! multi-feed adapters), normalizes them to 14 decimals and second timestamps, drops
-//! stale or failing quotes, finds the agreeing median cluster, excludes outliers, and
-//! classifies confidence as GREEN (0), AMBER (1), or RED (2).
+//! Reads prices from several independent on-chain oracles (SEP-40 feeds, RedStone
+//! multi-feed adapters, and Chainlink Data Feeds proxy), normalizes them to 14
+//! decimals and second timestamps, drops stale or failing quotes, finds the agreeing
+//! median cluster, excludes outliers, and classifies confidence as GREEN (0),
+//! AMBER (1), or RED (2).
 //!
 //! When fewer than `min_agree` fresh agreeing sources remain (tier RED), `lastprice`
 //! returns `None` so dependent lending pools refuse price-dependent actions.
+//! Otherwise, `lastprice` reports the median agreeing price and the **oldest**
+//! timestamp among the agreeing (used) quotes (conservative freshness).
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, symbol_short, vec, xdr::ToXdr, Address,
-    Env, IntoVal, String, Symbol, Val, Vec, U256,
+    BytesN, Env, IntoVal, String, Symbol, Val, Vec, I256, U256,
 };
 
 /// Output precision (matches Reflector external oracle).
@@ -25,6 +28,8 @@ pub const MAX_FUTURE_SKEW_S: u64 = 120;
 pub const BPS_DENOM: u128 = 10_000;
 /// Default decimals for RedStone multi-feed adapter (`CBIHT4...`), which exposes no `decimals()`.
 pub const DEFAULT_REDSTONE_DECIMALS: u32 = 8;
+/// Decimals requested from Chainlink Data Feeds proxy (`latest_round(data_id, 18)`).
+pub const CHAINLINK_DECIMALS: u32 = 18;
 /// Maximum decimal exponent we will normalize against to avoid excessive scaling.
 pub const MAX_SOURCE_DECIMALS: u32 = 38;
 /// Maximum number of sources allowed in a single asset config (keeps read-time gas bounded).
@@ -33,6 +38,7 @@ pub const MAX_SOURCES: u32 = 16;
 // Source kinds
 pub const SOURCE_SEP40: u32 = 0;
 pub const SOURCE_REDSTONE: u32 = 1;
+pub const SOURCE_CHAINLINK: u32 = 2;
 
 // Confidence tiers
 pub const TIER_GREEN: u32 = 0;
@@ -71,15 +77,30 @@ pub struct RedStonePriceData {
     pub write_timestamp: u64,
 }
 
+/// Mirror of Chainlink Data Feeds proxy `Round` struct (alphabetical field order).
+/// Verified on testnet `CBUF6I...`: `answer: i256`, `round_id: u64`, `timestamp: u64` (seconds).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChainlinkRound {
+    pub answer: I256,
+    pub round_id: u64,
+    pub timestamp: u64,
+}
+
 /// Configuration for a single upstream price source.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceCfg {
     /// 0 = SEP-40 oracle (`lastprice(Asset::Other(key))`),
-    /// 1 = RedStone adapter (`read_price_data(vec![key_string])`).
+    /// 1 = RedStone adapter (`read_price_data(vec![key_string])`),
+    /// 2 = Chainlink proxy (`latest_round(data_id, 18)`).
     pub kind: u32,
     pub contract: Address,
     pub key: Symbol,
+    /// Required 32-byte feed ID for Chainlink (`kind == 2`); must be `None` for kinds 0 and 1.
+    pub data_id: Option<BytesN<32>>,
+    /// Optional per-source max age in seconds; overrides `AssetConfig::max_age_s` when set.
+    pub max_age_s: Option<u64>,
 }
 
 /// Per-asset aggregation configuration.
@@ -122,6 +143,7 @@ pub enum Error {
     InvalidMaxAge = 5,
     InvalidBands = 6,
     InvalidSourceKind = 7,
+    InvalidDataId = 8,
 }
 
 struct Evaluation {
@@ -235,8 +257,21 @@ fn validate_config(cfg: &AssetConfig) -> Result<(), Error> {
     }
     for i in 0..cfg.sources.len() {
         if let Some(src) = cfg.sources.get(i) {
-            if src.kind != SOURCE_SEP40 && src.kind != SOURCE_REDSTONE {
-                return Err(Error::InvalidSourceKind);
+            match src.kind {
+                SOURCE_SEP40 | SOURCE_REDSTONE => {
+                    if src.data_id.is_some() {
+                        return Err(Error::InvalidDataId);
+                    }
+                }
+                SOURCE_CHAINLINK => {
+                    if src.data_id.is_none() {
+                        return Err(Error::InvalidDataId);
+                    }
+                }
+                _ => return Err(Error::InvalidSourceKind),
+            }
+            if src.max_age_s == Some(0) {
+                return Err(Error::InvalidMaxAge);
             }
         }
     }
@@ -284,8 +319,9 @@ fn evaluate(env: &Env, asset: &Asset) -> Evaluation {
             continue;
         };
 
+        let max_age_s = src.max_age_s.unwrap_or(cfg.max_age_s);
         let is_future = timestamp_s.saturating_sub(now) > MAX_FUTURE_SKEW_S;
-        let is_stale = now.saturating_sub(timestamp_s) > cfg.max_age_s;
+        let is_stale = now.saturating_sub(timestamp_s) > max_age_s;
         if is_future || is_stale {
             quotes.push_back(QuoteInfo {
                 source_index: i,
@@ -322,7 +358,7 @@ fn evaluate(env: &Env, asset: &Asset) -> Evaluation {
     let mut agree_prices: [i128; MAX_SOURCES as usize] = [0; MAX_SOURCES as usize];
     let mut agree_count: usize = 0;
     let mut any_outlier = false;
-    let mut newest_ts: u64 = 0;
+    let mut oldest_ts: u64 = u64::MAX;
 
     for i in 0..quotes.len() {
         let Some(mut q) = quotes.get(i) else {
@@ -341,8 +377,8 @@ fn evaluate(env: &Env, asset: &Asset) -> Evaluation {
                 agree_prices[agree_count] = q.price_14;
                 agree_count += 1;
             }
-            if q.timestamp_s > newest_ts {
-                newest_ts = q.timestamp_s;
+            if q.timestamp_s < oldest_ts {
+                oldest_ts = q.timestamp_s;
             }
         }
     }
@@ -369,7 +405,7 @@ fn evaluate(env: &Env, asset: &Asset) -> Evaluation {
     Evaluation {
         price_data: Some(PriceData {
             price: final_median,
-            timestamp: newest_ts,
+            timestamp: oldest_ts,
         }),
         tier,
         quotes,
@@ -380,8 +416,33 @@ fn fetch_source(env: &Env, src: &SourceCfg) -> Option<(i128, u64)> {
     match src.kind {
         SOURCE_SEP40 => fetch_sep40(env, &src.contract, &src.key),
         SOURCE_REDSTONE => fetch_redstone(env, &src.contract, &src.key),
+        SOURCE_CHAINLINK => {
+            let data_id = src.data_id.as_ref()?;
+            fetch_chainlink(env, &src.contract, data_id)
+        }
         _ => None,
     }
+}
+
+fn fetch_chainlink(env: &Env, contract: &Address, data_id: &BytesN<32>) -> Option<(i128, u64)> {
+    let latest_fn = Symbol::new(env, "latest_round");
+    let args: Vec<Val> = vec![env, data_id.into_val(env), CHAINLINK_DECIMALS.into_val(env)];
+    let res = env.try_invoke_contract::<ChainlinkRound, soroban_sdk::Error>(
+        contract, &latest_fn, args,
+    );
+    let round = match res {
+        Ok(Ok(r)) => r,
+        _ => return None,
+    };
+
+    if round.timestamp == 0 {
+        return None;
+    }
+
+    // Reject negative, zero, or > i128::MAX answers safely (status = unavailable).
+    let raw_i128 = round.answer.to_i128()?;
+    let price_14 = normalize_to_14(raw_i128, CHAINLINK_DECIMALS)?;
+    Some((price_14, round.timestamp))
 }
 
 fn fetch_sep40(env: &Env, contract: &Address, key: &Symbol) -> Option<(i128, u64)> {

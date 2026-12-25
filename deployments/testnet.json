@@ -47,6 +47,8 @@
     "chaosFeed": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
     "reflector": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
     "redstoneMulti": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+    "chainlinkProxy": "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4",
+    "chainlinkBtcDataId": "01a0b4d920000332000000000000000000000000000000000000000000000000",
     "refFeed1": "CCNK6YW6KGTT5J7T3QJGGV26DXLBOBPZTNB2CH3HBTGREDBJXEX5ESIJ",
     "refFeed2": "CAPHSLDEKFVY2EPFCJI7RD6V2R5AEAYXQNVOARABFA3474JCKJYCWR5P",
     "shieldWasmHash": "f18b744bf67366fc01d32c35b08192bc5877162421030d0631d8f54543c18c87",
@@ -54,6 +56,160 @@
     "shieldFactory": "CA3AVJBDFR436GNPY54ZJ6CR5X43VFL42APKYMJ2EUMB3XMGFC6RWQO6"
   },
   "redDemoAsset": "REDTEST",
+  "oracleV2Assets": {
+    "BTC": {
+      "symbol": "BTC",
+      "assetType": "Other",
+      "decimals": 14,
+      "maxAgeS": 900,
+      "bandOkBps": 100,
+      "bandWarnBps": 300,
+      "minAgree": 2,
+      "isDemo": false,
+      "sources": [
+        {
+          "index": 0,
+          "name": "Reflector",
+          "kind": 0,
+          "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+          "key": "BTC",
+          "maxAgeS": 900,
+          "label": "CEX/DEX SEP-40"
+        },
+        {
+          "index": 1,
+          "name": "RedStone",
+          "kind": 1,
+          "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+          "key": "BTC",
+          "maxAgeS": 7200,
+          "label": "Multi-feed (8dp, ms)"
+        },
+        {
+          "index": 2,
+          "name": "Chainlink",
+          "kind": 2,
+          "contract": "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4",
+          "key": "BTC",
+          "dataId": "01a0b4d920000332000000000000000000000000000000000000000000000000",
+          "maxAgeS": 10800,
+          "label": "Data Feeds proxy (18dp, s)"
+        }
+      ]
+    },
+    "BTCDEMO": {
+      "symbol": "BTCDEMO",
+      "assetType": "Other",
+      "decimals": 14,
+      "maxAgeS": 900,
+      "bandOkBps": 100,
+      "bandWarnBps": 300,
+      "minAgree": 2,
+      "isDemo": true,
+      "sources": [
+        {
+          "index": 0,
+          "name": "Reflector",
+          "kind": 0,
+          "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+          "key": "BTC",
+          "maxAgeS": 900,
+          "label": "CEX/DEX SEP-40"
+        },
+        {
+          "index": 1,
+          "name": "RedStone",
+          "kind": 1,
+          "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+          "key": "BTC",
+          "maxAgeS": 7200,
+          "label": "Multi-feed (8dp, ms)"
+        },
+        {
+          "index": 2,
+          "name": "Chainlink",
+          "kind": 2,
+          "contract": "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4",
+          "key": "BTC",
+          "dataId": "01a0b4d920000332000000000000000000000000000000000000000000000000",
+          "maxAgeS": 10800,
+          "label": "Data Feeds proxy (18dp, s)"
+        },
+        {
+          "index": 3,
+          "name": "ChaosFeed",
+          "kind": 0,
+          "contract": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+          "key": "BTCDEMO",
+          "maxAgeS": 900,
+          "label": "DEMO attacker",
+          "isDemoAttacker": true
+        }
+      ]
+    },
+    "XLM": {
+      "symbol": "XLM",
+      "assetType": "Stellar",
+      "sac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "decimals": 14,
+      "maxAgeS": 900,
+      "bandOkBps": 100,
+      "bandWarnBps": 300,
+      "minAgree": 2,
+      "isDemo": false,
+      "sources": [
+        {
+          "index": 0,
+          "name": "Reflector",
+          "kind": 0,
+          "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+          "key": "XLM",
+          "maxAgeS": 900,
+          "label": "CEX/DEX SEP-40"
+        },
+        {
+          "index": 1,
+          "name": "RedStone",
+          "kind": 1,
+          "contract": "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
+          "key": "XLM",
+          "maxAgeS": 7200,
+          "label": "Multi-feed (8dp, ms)"
+        }
+      ]
+    },
+    "REDTEST": {
+      "symbol": "REDTEST",
+      "assetType": "Other",
+      "decimals": 14,
+      "maxAgeS": 900,
+      "bandOkBps": 100,
+      "bandWarnBps": 300,
+      "minAgree": 2,
+      "isDemo": true,
+      "sources": [
+        {
+          "index": 0,
+          "name": "Reflector",
+          "kind": 0,
+          "contract": "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63",
+          "key": "XLM",
+          "maxAgeS": 900,
+          "label": "CEX/DEX SEP-40"
+        },
+        {
+          "index": 1,
+          "name": "ChaosFeed",
+          "kind": 0,
+          "contract": "CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO",
+          "key": "REDTEST",
+          "maxAgeS": 900,
+          "label": "Unset stand-in (RED demo)",
+          "isDemoAttacker": true
+        }
+      ]
+    }
+  },
   "identities": {
     "alice": "GBX64ICIC26Y4PMDYYFL3G57IGZF7HCG7GSOS25MRKJEMTACTJ7U5LBH",
     "bob": "GAT657HMHVQM4LP26H2SGBSVQ2REKXYZ7UH7WXG5HOL6CORNJV3CVQ7A",

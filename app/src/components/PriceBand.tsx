@@ -11,6 +11,7 @@ interface PriceBandProps {
   median14: bigint | null;
   bandOkBps: number;
   bandWarnBps: number;
+  priceDecimals?: number;
 }
 
 /**
@@ -18,13 +19,14 @@ interface PriceBandProps {
  * Plots crisp numbered dots on the band with off-scale outliers clamped to
  * edge rails (`<-5%` / `>+5%`). Full source details (name, price, % deviation,
  * status color) live in a clean responsive legend row below so labels NEVER
- * overlap at 1280 px or 400 px, even when all sources agree identically.
+ * overlap at 1280 px or 400 px for 2, 3, or 4 sources.
  */
 export function PriceBand({
   quotes,
   median14,
   bandOkBps,
   bandWarnBps,
+  priceDecimals = 5,
 }: PriceBandProps) {
   const okPct = bandOkBps / 100;
   const warnPct = bandWarnBps / 100;
@@ -160,7 +162,7 @@ export function PriceBand({
             −{okPct.toFixed(0)}%
           </text>
           <text x={medX} y={height - 14} textAnchor="middle" className="band-tick-median">
-            median ${formatPrice14(median14, 5)}
+            median ${formatPrice14(median14, priceDecimals)}
           </text>
           <text x={okRight} y={height - 14} textAnchor="middle" className="band-tick-ok">
             +{okPct.toFixed(0)}%
@@ -215,11 +217,16 @@ export function PriceBand({
               <span className={`band-num band-num-${st}`}>{q.sourceIndex + 1}</span>
               <div className="band-card-body">
                 <div className="band-card-top">
-                  <strong>{q.name}</strong>
+                  <strong>
+                    {q.name}
+                    {q.isDemoAttacker && (
+                      <span className="demo-badge">DEMO attacker</span>
+                    )}
+                  </strong>
                   <span className={`status-chip status-${st}`}>{st}</span>
                 </div>
                 <div className="band-card-meta mono">
-                  <span>{hasPrice ? `$${formatPrice14(q.price14, 5)}` : "No quote"}</span>
+                  <span>{hasPrice ? `$${formatPrice14(q.price14, priceDecimals)}` : "No quote"}</span>
                   {pct !== null && (
                     <span className={q.status === 2 ? "dev-outlier" : ""}>
                       {formatPct(pct)}

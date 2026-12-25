@@ -86,6 +86,12 @@
                               },
                               {
                                 "key": {
+                                  "symbol": "data_id"
+                                },
+                                "val": "void"
+                              },
+                              {
+                                "key": {
                                   "symbol": "key"
                                 },
                                 "val": {
@@ -99,6 +105,12 @@
                                 "val": {
                                   "u32": 0
                                 }
+                              },
+                              {
+                                "key": {
+                                  "symbol": "max_age_s"
+                                },
+                                "val": "void"
                               }
                             ]
                           },
@@ -114,6 +126,12 @@
                               },
                               {
                                 "key": {
+                                  "symbol": "data_id"
+                                },
+                                "val": "void"
+                              },
+                              {
+                                "key": {
                                   "symbol": "key"
                                 },
                                 "val": {
@@ -127,6 +145,12 @@
                                 "val": {
                                   "u32": 0
                                 }
+                              },
+                              {
+                                "key": {
+                                  "symbol": "max_age_s"
+                                },
+                                "val": "void"
                               }
                             ]
                           }
@@ -252,6 +276,12 @@
                             },
                             {
                               "key": {
+                                "symbol": "data_id"
+                              },
+                              "val": "void"
+                            },
+                            {
+                              "key": {
                                 "symbol": "key"
                               },
                               "val": {
@@ -265,6 +295,12 @@
                               "val": {
                                 "u32": 0
                               }
+                            },
+                            {
+                              "key": {
+                                "symbol": "max_age_s"
+                              },
+                              "val": "void"
                             }
                           ]
                         },
@@ -280,6 +316,12 @@
                             },
                             {
                               "key": {
+                                "symbol": "data_id"
+                              },
+                              "val": "void"
+                            },
+                            {
+                              "key": {
                                 "symbol": "key"
                               },
                               "val": {
@@ -293,6 +335,12 @@
                               "val": {
                                 "u32": 0
                               }
+                            },
+                            {
+                              "key": {
+                                "symbol": "max_age_s"
+                              },
+                              "val": "void"
                             }
                           ]
                         }

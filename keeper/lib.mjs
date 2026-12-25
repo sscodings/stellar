@@ -140,12 +140,12 @@ export function loadSignerKeypair(identity = process.env.DEPLOYER_IDENTITY || "a
   return Keypair.fromSecret(secret);
 }
 
-export async function readReflectorXlm(server, deployment) {
+export async function readReflectorAsset(server, deployment, symbol) {
   const pubkey = deployment.admin;
   const reflector = deployment.contracts.reflector;
   const decimals = Number(await simulateView(server, pubkey, reflector, "decimals"));
-  const last = await simulateView(server, pubkey, reflector, "lastprice", assetOther("XLM"));
-  if (!last) throw new Error("Reflector returned None for XLM");
+  const last = await simulateView(server, pubkey, reflector, "lastprice", assetOther(symbol));
+  if (!last) throw new Error(`Reflector returned None for ${symbol}`);
   const raw = BigInt(last.price);
   const price14 =
     decimals === 14
@@ -156,15 +156,94 @@ export async function readReflectorXlm(server, deployment) {
   return { price14, timestampS: Number(last.timestamp), decimals };
 }
 
-export async function readBulwarkAsset(server, deployment, assetScVal) {
+export async function readReflectorXlm(server, deployment) {
+  return readReflectorAsset(server, deployment, "XLM");
+}
+
+export async function readChainlinkBtc(server, deployment) {
   const pubkey = deployment.admin;
-  const oracle = deployment.contracts.bulwarkOracle;
+  const proxy =
+    deployment.contracts.chainlinkProxy ||
+    "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4";
+  const dataId =
+    deployment.contracts.chainlinkBtcDataId ||
+    "01a0b4d920000332000000000000000000000000000000000000000000000000";
+  const round = await simulateView(
+    server,
+    pubkey,
+    proxy,
+    "latest_round",
+    xdr.ScVal.scvBytes(Buffer.from(dataId, "hex")),
+    xdr.ScVal.scvU32(18)
+  );
+  const raw = BigInt(round.answer);
+  if (raw <= 0n) throw new Error("Chainlink returned non-positive BTC answer");
+  return {
+    price14: raw / 10_000n,
+    timestampS: Number(round.timestamp),
+    roundId: Number(round.round_id),
+    decimals: 18,
+  };
+}
+
+export async function readRedStoneMultiAsset(server, deployment, feedId) {
+  const pubkey = deployment.admin;
+  const rs = deployment.contracts.redstoneMulti;
+  const rows = await simulateView(
+    server,
+    pubkey,
+    rs,
+    "read_price_data",
+    xdr.ScVal.scvVec([xdr.ScVal.scvString(feedId)])
+  );
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error(`RedStone returned unexpected data for ${feedId}`);
+  }
+  const raw = BigInt(rows[0].price);
+  if (raw <= 0n) throw new Error(`RedStone returned non-positive ${feedId} price`);
+  return {
+    price14: raw * 1_000_000n, // 8dp -> 14dp
+    timestampS: Math.floor(Number(rows[0].package_timestamp) / 1000),
+    decimals: 8,
+  };
+}
+
+function medianBigInt(values) {
+  const sorted = [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return sorted[mid - 1] + (sorted[mid] - sorted[mid - 1]) / 2n;
+}
+
+export async function readLiveBtcConsensus(server, deployment) {
+  const results = await Promise.allSettled([
+    readReflectorAsset(server, deployment, "BTC").then((r) => ({ name: "Reflector", ...r })),
+    readRedStoneMultiAsset(server, deployment, "BTC").then((r) => ({ name: "RedStone", ...r })),
+    readChainlinkBtc(server, deployment).then((r) => ({ name: "Chainlink", ...r })),
+  ]);
+  const ok = results
+    .filter((r) => r.status === "fulfilled")
+    .map((r) => r.value);
+  if (ok.length === 0) {
+    throw new Error("No real BTC oracle source returned a price");
+  }
+  return {
+    price14: medianBigInt(ok.map((x) => x.price14)),
+    sourcesUsed: ok.map((x) => x.name),
+    quotes: ok,
+  };
+}
+
+export async function readBulwarkAsset(server, deployment, assetScVal, oracleId = null) {
+  const pubkey = deployment.admin;
+  const oracle = oracleId || deployment.contracts.bulwarkOracle;
   const [lastprice, tier, quotes] = await Promise.all([
     simulateView(server, pubkey, oracle, "lastprice", assetScVal),
     simulateView(server, pubkey, oracle, "tier", assetScVal),
     simulateView(server, pubkey, oracle, "quotes", assetScVal),
   ]);
   return {
+    oracle,
     lastprice: lastprice
       ? { price14: BigInt(lastprice.price), timestampS: Number(lastprice.timestamp) }
       : null,
@@ -198,13 +277,26 @@ export async function submitContractCall(server, deployment, keypair, contractId
   return hash;
 }
 
-export async function runChaosAction(action, arg) {
+export async function runChaosAction(action, arg, targetAsset = "BTCDEMO") {
   const deployment = loadDeployment();
   const server = getRpcServer(deployment);
   const keypair = loadSignerKeypair();
   const chaosId = deployment.contracts.chaosFeed;
   const adminScVal = Address.fromString(keypair.publicKey()).toScVal();
-  const xlmOther = assetOther("XLM");
+  const sym = String(targetAsset || "BTCDEMO").toUpperCase();
+  if (sym !== "BTCDEMO" && sym !== "XLM") {
+    throw new Error(`Unsupported chaos target asset: ${targetAsset}. Use BTCDEMO or XLM.`);
+  }
+  const targetScVal = assetOther(sym);
+
+  const readBasePrice = async () => {
+    if (sym === "BTCDEMO") {
+      const c = await readLiveBtcConsensus(server, deployment);
+      return c.price14;
+    }
+    const r = await readReflectorXlm(server, deployment);
+    return r.price14;
+  };
 
   let price14;
   let timestampS = Math.floor(Date.now() / 1000);
@@ -219,7 +311,7 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "set_price",
       adminScVal,
-      xlmOther,
+      targetScVal,
       i128ScVal(price14)
     );
   } else if (action === "spike") {
@@ -227,8 +319,8 @@ export async function runChaosAction(action, arg) {
     if (!Number.isFinite(factor) || factor <= 1 || factor > 10000) {
       throw new Error(`Invalid spike factor: ${arg}`);
     }
-    const ref = await readReflectorXlm(server, deployment);
-    price14 = (ref.price14 * BigInt(Math.round(factor * 1000))) / 1000n;
+    const base = await readBasePrice();
+    price14 = (base * BigInt(Math.round(factor * 1000))) / 1000n;
     txHash = await submitContractCall(
       server,
       deployment,
@@ -236,7 +328,7 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "set_price",
       adminScVal,
-      xlmOther,
+      targetScVal,
       i128ScVal(price14)
     );
   } else if (action === "drop") {
@@ -244,9 +336,9 @@ export async function runChaosAction(action, arg) {
     if (!Number.isFinite(pct) || pct <= 0 || pct >= 99) {
       throw new Error(`Invalid drop percent: ${arg}`);
     }
-    const ref = await readReflectorXlm(server, deployment);
+    const base = await readBasePrice();
     const keepBps = Math.round((100 - pct) * 100);
-    price14 = (ref.price14 * BigInt(keepBps)) / 10_000n;
+    price14 = (base * BigInt(keepBps)) / 10_000n;
     txHash = await submitContractCall(
       server,
       deployment,
@@ -254,12 +346,11 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "set_price",
       adminScVal,
-      xlmOther,
+      targetScVal,
       i128ScVal(price14)
     );
   } else if (action === "stale") {
-    const ref = await readReflectorXlm(server, deployment);
-    price14 = ref.price14;
+    price14 = await readBasePrice();
     timestampS = Math.floor(Date.now() / 1000) - 3600; // 1 hour old (> 900s max_age_s)
     txHash = await submitContractCall(
       server,
@@ -268,7 +359,7 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "set_price_at",
       adminScVal,
-      xlmOther,
+      targetScVal,
       i128ScVal(price14),
       u64ScVal(timestampS)
     );
@@ -282,11 +373,10 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "clear",
       adminScVal,
-      xlmOther
+      targetScVal
     );
   } else if (action === "reset") {
-    const ref = await readReflectorXlm(server, deployment);
-    price14 = ref.price14;
+    price14 = await readBasePrice();
     txHash = await submitContractCall(
       server,
       deployment,
@@ -294,7 +384,7 @@ export async function runChaosAction(action, arg) {
       chaosId,
       "set_price",
       adminScVal,
-      xlmOther,
+      targetScVal,
       i128ScVal(price14)
     );
   } else {
@@ -304,10 +394,11 @@ export async function runChaosAction(action, arg) {
   return {
     ok: true,
     action,
+    asset: sym,
     txHash,
     explorerUrl: `${deployment.explorerBase}/tx/${txHash}`,
     price14: price14.toString(),
-    priceUsd: formatPrice14(price14, 6),
+    priceUsd: formatPrice14(price14, sym === "BTCDEMO" ? 2 : 6),
     timestampS,
   };
 }

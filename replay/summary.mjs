@@ -281,6 +281,9 @@ for (const r of rows) {
   }
 }
 
+const liveOracleRes = readCheckedResult("live-oracle.json", null);
+const liveOracle = liveOracleRes.data;
+
 const summaryJson = {
   generatedAt: new Date().toISOString(),
   runStartAt: minTimeMs !== null ? new Date(minTimeMs).toISOString() : null,
@@ -290,6 +293,8 @@ const summaryJson = {
   fileErrors,
   contracts: {
     bulwarkOracle: dep.contracts.bulwarkOracle,
+    bulwarkOracleV2: dep.contracts.bulwarkOracleV2 ?? null,
+    chainlinkProxy: dep.contracts.chainlinkProxy ?? null,
     chaosFeed: dep.contracts.chaosFeed,
     refFeed1: dep.contracts.refFeed1,
     refFeed2: dep.contracts.refFeed2,
@@ -297,6 +302,7 @@ const summaryJson = {
     poolA: dep.pools?.A?.id ?? null,
     poolB: dep.pools?.B?.id ?? null,
   },
+  liveOracle,
   scenarios: rows.map((r) => ({
     code: r.code,
     title: r.title,
@@ -384,13 +390,42 @@ const html = `<!doctype html>
     </tbody>
   </table>
 
+  <div class="meta" style="margin-bottom:16px">
+    <div><strong>Live Oracle Check (non-fatal, Oracle v2):</strong> ${
+      liveOracle
+        ? `<span class="badge ${liveOracle.status === "OK" ? "badge-good" : "badge-fail"}">${esc(liveOracle.status)}</span>`
+        : `<span class="badge badge-muted">NOT RUN</span>`
+    }</div>
+    ${
+      liveOracle?.btc
+        ? `<div class="metrics" style="margin-top:6px"><strong>BTC (3 real sources):</strong> ${esc(liveOracle.btc.tier)} · ${esc(fmtUsd(liveOracle.btc.priceUsd))} · oldest age ${esc(liveOracle.btc.oldestAgeS ?? "—")}s · sources: ${liveOracle.btc.quotes.map((q) => `${esc(q.name)}=${esc(q.status)}(${q.priceUsd !== null ? esc(fmtUsd(q.priceUsd)) : "—"})`).join(", ")}</div>`
+        : ""
+    }
+    ${
+      liveOracle?.btcDemoAfterSpike
+        ? `<div class="metrics"><strong>BTCDEMO (spike ×100):</strong> ${esc(liveOracle.btcDemoAfterSpike.tier)} · ${esc(fmtUsd(liveOracle.btcDemoAfterSpike.priceUsd))}${liveOracle.spikeTx ? ` · <a href="${esc(explorerBase)}/tx/${esc(liveOracle.spikeTx)}" target="_blank" rel="noreferrer">spike tx (${esc(shortHash(liveOracle.spikeTx))})</a>` : ""}</div>`
+        : ""
+    }
+    ${
+      liveOracle?.btcDemoAfterReset
+        ? `<div class="metrics"><strong>BTCDEMO (after reset):</strong> ${esc(liveOracle.btcDemoAfterReset.tier)} · ${esc(fmtUsd(liveOracle.btcDemoAfterReset.priceUsd))}${liveOracle.resetTx ? ` · <a href="${esc(explorerBase)}/tx/${esc(liveOracle.resetTx)}" target="_blank" rel="noreferrer">reset tx (${esc(shortHash(liveOracle.resetTx))})</a>` : ""}</div>`
+        : ""
+    }
+    ${
+      liveOracle?.warnings?.length
+        ? `<div class="txs" style="color:#fcd34d;margin-top:4px">Warnings: ${liveOracle.warnings.map(esc).join(" · ")}</div>`
+        : ""
+    }
+  </div>
+
   <div class="meta">
     <div><strong>Pool A:</strong> <code>${esc(dep.pools?.A?.id ?? "—")}</code> · <strong>Pool B:</strong> <code>${esc(dep.pools?.B?.id ?? "—")}</code></div>
-    <div><strong>Bulwark Oracle:</strong> <code>${esc(dep.contracts.bulwarkOracle)}</code> · <strong>ShieldFactory:</strong> <code>${esc(dep.contracts.shieldFactory ?? "—")}</code></div>
+    <div><strong>Bulwark Oracle v1 (Pools A/B):</strong> <code>${esc(dep.contracts.bulwarkOracle)}</code> · <strong>Oracle v2 (Live BTC/XLM):</strong> <code>${esc(dep.contracts.bulwarkOracleV2 ?? "not deployed")}</code></div>
+    <div><strong>Chainlink Proxy:</strong> <code>${esc(dep.contracts.chainlinkProxy ?? "—")}</code> · <strong>ShieldFactory:</strong> <code>${esc(dep.contracts.shieldFactory ?? "—")}</code></div>
     <div><strong>DEMO Stand-in Feeds:</strong> <code>chaos_feed=${esc(dep.contracts.chaosFeed)}</code> · <code>ref_feed_1=${esc(dep.contracts.refFeed1)}</code> · <code>ref_feed_2=${esc(dep.contracts.refFeed2)}</code></div>
   </div>
 
-  <p class="note">Every value above is read directly from <code>replay/results/*.json</code> generated on Stellar Testnet. ChaosFeed, ref_feed_1, and ref_feed_2 are controllable DEMO stand-ins for mock pool tokens; Reflector and RedStone feed live XLM.</p>
+  <p class="note">Every value above is read directly from <code>replay/results/*.json</code> generated on Stellar Testnet. ChaosFeed, ref_feed_1, and ref_feed_2 are controllable DEMO stand-ins; Reflector, RedStone, and Chainlink are the real testnet oracles.</p>
 </div>
 </body>
 </html>
@@ -405,6 +440,24 @@ fs.writeFileSync(htmlPath, html);
 console.log("\n=== BULWARK DEMO SUMMARY ===");
 for (const r of rows) {
   console.log(`  ${r.code} ${r.title.padEnd(36)} | A: ${r.poolA.verdict.padEnd(18)} | B: ${r.poolB.verdict}`);
+}
+console.log("\n=== LIVE ORACLE CHECK (non-fatal) ===");
+if (!liveOracle) {
+  console.log("  NOT RUN");
+} else {
+  console.log(`  Status: ${liveOracle.status}`);
+  if (liveOracle.btc) {
+    console.log(`  BTC:     tier=${liveOracle.btc.tier} price=${fmtUsd(liveOracle.btc.priceUsd)}`);
+  }
+  if (liveOracle.btcDemoAfterSpike) {
+    console.log(`  BTCDEMO spike: tier=${liveOracle.btcDemoAfterSpike.tier} price=${fmtUsd(liveOracle.btcDemoAfterSpike.priceUsd)}`);
+  }
+  if (liveOracle.btcDemoAfterReset) {
+    console.log(`  BTCDEMO reset: tier=${liveOracle.btcDemoAfterReset.tier} price=${fmtUsd(liveOracle.btcDemoAfterReset.priceUsd)}`);
+  }
+  for (const w of liveOracle.warnings || []) {
+    console.log(`  WARN: ${w}`);
+  }
 }
 console.log(`\nJSON: ${jsonPath}`);
 console.log(`HTML: ${htmlPath}`);

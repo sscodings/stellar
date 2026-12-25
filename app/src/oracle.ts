@@ -17,7 +17,23 @@ export interface SourceDeployment {
   kind: number;
   contract: string;
   key: string;
+  dataId?: string;
+  maxAgeS?: number;
   label: string;
+  isDemoAttacker?: boolean;
+}
+
+export interface AssetDeployment {
+  symbol: string;
+  assetType?: "Other" | "Stellar";
+  sac?: string;
+  decimals: number;
+  maxAgeS: number;
+  bandOkBps: number;
+  bandWarnBps: number;
+  minAgree: number;
+  isDemo?: boolean;
+  sources: SourceDeployment[];
 }
 
 export interface Deployment {
@@ -28,28 +44,25 @@ export interface Deployment {
   deployedAt: string;
   admin: string;
   assets: {
-    XLM: {
-      symbol: string;
-      sac: string;
-      decimals: number;
-      maxAgeS: number;
-      bandOkBps: number;
-      bandWarnBps: number;
-      minAgree: number;
-      sources: SourceDeployment[];
-    };
+    XLM: AssetDeployment;
   };
+  oracleV2Assets?: Record<string, AssetDeployment>;
   contracts: {
     bulwarkOracle: string;
+    bulwarkOracleV2?: string | null;
     chaosFeed: string;
     reflector: string;
     redstoneMulti: string;
+    chainlinkProxy?: string;
+    chainlinkBtcDataId?: string;
+    shieldFactory?: string;
   };
   redDemoAsset: string;
 }
 
 export const DEPLOYMENT = deploymentJson as Deployment;
 
+export type AssetKey = "BTC" | "BTCDEMO" | "XLM" | "REDTEST";
 export type TierCode = 0 | 1 | 2;
 export type QuoteStatusCode = 0 | 1 | 2 | 3;
 
@@ -61,12 +74,19 @@ export interface QuoteRow {
   price14: bigint;
   timestampS: number;
   status: QuoteStatusCode;
+  maxAgeS: number;
+  isDemoAttacker?: boolean;
 }
 
 export interface OracleSnapshot {
-  assetKey: "XLM" | "REDTEST";
+  assetKey: AssetKey;
   assetLabel: string;
+  oracleId: string;
+  oracleVersion: "v1" | "v2";
+  isDemo: boolean;
+  priceDecimals: number;
   configured: boolean;
+  notDeployed?: boolean;
   lastprice: { price14: bigint; timestampS: number } | null;
   tier: TierCode;
   quotes: QuoteRow[];
@@ -138,7 +158,8 @@ export function formatPrice14(val: bigint, dp = 6): string {
   const abs = neg ? -val : val;
   const whole = abs / scale;
   const frac = (abs % scale).toString().padStart(14, "0").slice(0, dp);
-  return `${neg ? "-" : ""}${whole.toString()}.${frac}`;
+  const wholeFormatted = whole >= 1000n ? whole.toLocaleString("en-US") : whole.toString();
+  return `${neg ? "-" : ""}${wholeFormatted}.${frac}`;
 }
 
 export function formatAge(ageS: number): string {
@@ -180,13 +201,12 @@ function buildReason(
   quotes: QuoteRow[],
   median: bigint | null,
   minAgree: number,
-  maxAgeS: number,
   nowS: number,
   bandOkBps: number,
   configured: boolean
 ): string {
   if (!configured) {
-    return "Asset is not configured in Bulwark Oracle.";
+    return "Asset is not configured in this Bulwark Oracle instance.";
   }
 
   const outliers = quotes.filter((q) => q.status === 2);
@@ -234,7 +254,7 @@ function buildReason(
   const extras: string[] = [];
   if (stales.length > 0) {
     extras.push(
-      `${stales.map((s) => `${s.name} stale (${formatAge(nowS - s.timestampS)} > ${formatAge(maxAgeS)})`).join(", ")}`
+      `${stales.map((s) => `${s.name} stale (${formatAge(nowS - s.timestampS)} > ${formatAge(s.maxAgeS)})`).join(", ")}`
     );
   }
   if (unavail.length > 0) {
@@ -244,13 +264,61 @@ function buildReason(
   return extras.length > 0 ? `${base} · ${extras.join(" · ")}` : base;
 }
 
-export async function fetchOracleSnapshot(
-  assetKey: "XLM" | "REDTEST"
-): Promise<OracleSnapshot> {
-  const xlm = DEPLOYMENT.assets.XLM;
-  const isRed = assetKey === "REDTEST";
-  const assetScVal = isRed ? assetOther(DEPLOYMENT.redDemoAsset) : assetStellar(xlm.sac);
-  const oracleId = DEPLOYMENT.contracts.bulwarkOracle;
+export async function fetchOracleSnapshot(assetKey: AssetKey): Promise<OracleSnapshot> {
+  const oracleV2 = DEPLOYMENT.contracts.bulwarkOracleV2 || null;
+  const oracleV1 = DEPLOYMENT.contracts.bulwarkOracle;
+  const v2Meta = DEPLOYMENT.oracleV2Assets?.[assetKey];
+  const isBtc = assetKey === "BTC" || assetKey === "BTCDEMO";
+  const priceDecimals = isBtc ? 2 : 6;
+
+  if (isBtc && !oracleV2) {
+    const meta = v2Meta ?? DEPLOYMENT.assets.XLM;
+    return {
+      assetKey,
+      assetLabel: assetKey === "BTCDEMO" ? "BTCDEMO (DEMO attack asset)" : "BTC/USD (3 real sources)",
+      oracleId: "",
+      oracleVersion: "v2",
+      isDemo: assetKey === "BTCDEMO",
+      priceDecimals,
+      configured: false,
+      notDeployed: true,
+      lastprice: null,
+      tier: 2,
+      quotes: [],
+      medianForDisplay: null,
+      fetchedAtMs: Date.now(),
+      reason: "Oracle v2 is not deployed yet in deployments/testnet.json. Run scripts/deploy-step5.mjs.",
+      bandOkBps: meta.bandOkBps,
+      bandWarnBps: meta.bandWarnBps,
+      maxAgeS: meta.maxAgeS,
+      minAgree: meta.minAgree,
+    };
+  }
+
+  const useV2 = Boolean(oracleV2);
+  const oracleId = useV2 ? oracleV2! : oracleV1;
+  const oracleVersion: "v1" | "v2" = useV2 ? "v2" : "v1";
+  const meta: AssetDeployment = useV2
+    ? v2Meta ?? DEPLOYMENT.assets.XLM
+    : assetKey === "REDTEST"
+      ? DEPLOYMENT.oracleV2Assets?.REDTEST ?? DEPLOYMENT.assets.XLM
+      : DEPLOYMENT.assets.XLM;
+
+  const assetScVal =
+    assetKey === "XLM"
+      ? assetStellar(DEPLOYMENT.assets.XLM.sac!)
+      : assetOther(assetKey === "REDTEST" ? DEPLOYMENT.redDemoAsset : assetKey);
+
+  const assetLabel =
+    assetKey === "BTC"
+      ? "BTC/USD · 3 real sources (no mock)"
+      : assetKey === "BTCDEMO"
+        ? "BTCDEMO · 3 real + ChaosFeed attacker [DEMO]"
+        : assetKey === "REDTEST"
+          ? "REDTEST · 1-source RED demo"
+          : useV2
+            ? "XLM · 2 real sources (Reflector + RedStone)"
+            : "XLM · Oracle v1 (Reflector + RedStone + ChaosFeed)";
 
   const [lastpriceRaw, tierRaw, quotesRaw, cfgRaw] = await Promise.all([
     simulateView(oracleId, "lastprice", assetScVal),
@@ -270,37 +338,17 @@ export async function fetchOracleSnapshot(
 
   const quotes: QuoteRow[] = ((quotesRaw as Array<Record<string, unknown>>) || []).map((q) => {
     const idx = Number(q.source_index);
-    if (isRed) {
-      const meta =
-        idx === 0
-          ? { name: "Reflector", label: "CEX/DEX SEP-40", contract: DEPLOYMENT.contracts.reflector }
-          : {
-              name: "ChaosFeed (REDTEST)",
-              label: "Unset stand-in feed",
-              contract: DEPLOYMENT.contracts.chaosFeed,
-            };
-      return {
-        sourceIndex: idx,
-        ...meta,
-        price14: BigInt(q.price_14 as string | number | bigint),
-        timestampS: Number(q.timestamp_s),
-        status: Number(q.status) as QuoteStatusCode,
-      };
-    }
-    const meta = xlm.sources[idx] ?? {
-      index: idx,
-      name: `Source #${idx}`,
-      label: "Upstream feed",
-      contract: oracleId,
-    };
+    const srcMeta = meta.sources[idx];
     return {
       sourceIndex: idx,
-      name: meta.name,
-      label: meta.label,
-      contract: meta.contract,
+      name: srcMeta?.name ?? `Source #${idx}`,
+      label: srcMeta?.label ?? "Upstream feed",
+      contract: srcMeta?.contract ?? oracleId,
       price14: BigInt(q.price_14 as string | number | bigint),
       timestampS: Number(q.timestamp_s),
       status: Number(q.status) as QuoteStatusCode,
+      maxAgeS: srcMeta?.maxAgeS ?? meta.maxAgeS,
+      isDemoAttacker: Boolean(srcMeta?.isDemoAttacker),
     };
   });
 
@@ -312,26 +360,21 @@ export async function fetchOracleSnapshot(
 
   return {
     assetKey,
-    assetLabel: isRed ? `REDTEST (Other:REDTEST)` : `XLM (Stellar SAC)`,
+    assetLabel,
+    oracleId,
+    oracleVersion,
+    isDemo: Boolean(meta.isDemo),
+    priceDecimals,
     configured,
     lastprice,
     tier,
     quotes,
     medianForDisplay,
     fetchedAtMs: Date.now(),
-    reason: buildReason(
-      tier,
-      quotes,
-      medianForDisplay,
-      xlm.minAgree,
-      xlm.maxAgeS,
-      nowS,
-      xlm.bandOkBps,
-      configured
-    ),
-    bandOkBps: xlm.bandOkBps,
-    bandWarnBps: xlm.bandWarnBps,
-    maxAgeS: xlm.maxAgeS,
-    minAgree: xlm.minAgree,
+    reason: buildReason(tier, quotes, medianForDisplay, meta.minAgree, nowS, meta.bandOkBps, configured),
+    bandOkBps: meta.bandOkBps,
+    bandWarnBps: meta.bandWarnBps,
+    maxAgeS: meta.maxAgeS,
+    minAgree: meta.minAgree,
   };
 }

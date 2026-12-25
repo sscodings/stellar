@@ -183,9 +183,29 @@ fi
 if [[ "$RUN_S3" -eq 1 ]]; then
   run_scenario "8. S3 Blackout (fail-closed) — Pool B" node replay/s3.mjs
 fi
+run_step_nonfatal() {
+  local label="$1"
+  shift
+  local t0 t1 dt rc
+  t0=$(date +%s)
+  echo ""
+  echo "=== $label (non-fatal) ==="
+  "$@" 2>&1 | tee -a "$RUN_LOG"
+  rc=${PIPESTATUS[0]}
+  t1=$(date +%s)
+  dt=$((t1 - t0))
+  if [[ "$rc" -eq 0 ]]; then
+    echo "OK: $label (${dt}s)"
+  else
+    echo "WARN: $label exited ${rc} (${dt}s; non-fatal, continuing demo)" >&2
+  fi
+}
+
 if [[ "$RUN_S4" -eq 1 ]]; then
   run_scenario "9. S4 Honest crash (Shield defense via factory) — Pool B" node replay/shield.mjs
 fi
+
+run_step_nonfatal "9b. Live oracle check (BTC + BTCDEMO spike/reset)" node replay/liveOracleCheck.mjs
 
 SUMMARY_ARGS=(--min-time "$RUN_START_MS")
 if [[ -n "$ONLY_RAW" ]]; then

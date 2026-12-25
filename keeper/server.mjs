@@ -202,9 +202,10 @@ const server = http.createServer(async (req, res) => {
           : action === "drop"
             ? body.percent ?? 45
             : undefined;
-      console.log(`[chaos-server] executing ${action}${arg !== undefined ? ` (${arg})` : ""}...`);
-      const result = await runChaosAction(action, arg);
-      console.log(`[chaos-server] confirmed ${action} tx=${result.txHash}`);
+      const targetAsset = body.asset ? String(body.asset).toUpperCase() : "BTCDEMO";
+      console.log(`[chaos-server] executing ${action} on ${targetAsset}${arg !== undefined ? ` (${arg})` : ""}...`);
+      const result = await runChaosAction(action, arg, targetAsset);
+      console.log(`[chaos-server] confirmed ${action} (${targetAsset}) tx=${result.txHash}`);
       sendJson(res, 200, result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

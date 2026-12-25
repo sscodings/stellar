@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AssetKey,
   DEPLOYMENT,
   OracleSnapshot,
   STATUS_LABEL,
@@ -43,7 +44,7 @@ function shortId(id: string): string {
 
 export default function App() {
   const [mainView, setMainView] = useState<"oracle" | "replay" | "shield">("oracle");
-  const [assetKey, setAssetKey] = useState<"XLM" | "REDTEST">("XLM");
+  const [assetKey, setAssetKey] = useState<AssetKey>("BTC");
   const [snapshot, setSnapshot] = useState<OracleSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,20 +55,20 @@ export default function App() {
   const mountedRef = useRef(true);
 
   const load = useCallback(
-    async (key: "XLM" | "REDTEST") => {
+    async (key: AssetKey) => {
       try {
         const snap = await fetchOracleSnapshot(key);
         if (!mountedRef.current) return;
         setSnapshot(snap);
         setError(null);
         setLoading(false);
-        if (key === "XLM") {
+        if (key === "BTC" || key === "BTCDEMO") {
           setHistory((prev) => {
             const entry: HistoryEntry = {
               tsMs: snap.fetchedAtMs,
               tier: snap.tier,
               priceStr: snap.lastprice
-                ? `$${formatPrice14(snap.lastprice.price14, 5)}`
+                ? `$${formatPrice14(snap.lastprice.price14, snap.priceDecimals)}`
                 : "None",
             };
             return [...prev.slice(-(HISTORY_LIMIT - 1)), entry];
@@ -131,10 +132,10 @@ export default function App() {
     try {
       const payload =
         action === "spike"
-          ? { factor: 100 }
+          ? { factor: 100, asset: "BTCDEMO" }
           : action === "drop"
-            ? { percent: 45 }
-            : {};
+            ? { percent: 45, asset: "BTCDEMO" }
+            : { asset: "BTCDEMO" };
       const res = await fetch(`${CHAOS_SERVER_URL}/chaos/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -149,15 +150,15 @@ export default function App() {
         action,
         message:
           action === "stale"
-            ? "ChaosFeed timestamp pushed 1 hour back (stale)."
+            ? "ChaosFeed (BTCDEMO) timestamp pushed 1 hour back (stale)."
             : action === "reset"
-              ? `ChaosFeed reset to live Reflector price ($${data.priceUsd}).`
-              : `ChaosFeed updated to $${data.priceUsd}.`,
+              ? `ChaosFeed (BTCDEMO) reset to live BTC consensus ($${data.priceUsd}).`
+              : `ChaosFeed (BTCDEMO) updated to $${data.priceUsd}.`,
         txHash: data.txHash,
         explorerUrl: data.explorerUrl,
       });
-      setAssetKey("XLM");
-      await load("XLM");
+      setAssetKey("BTCDEMO");
+      await load("BTCDEMO");
     } catch (err) {
       setTxFeedback({
         state: "error",
@@ -174,13 +175,19 @@ export default function App() {
   const isPending = txFeedback?.state === "pending";
 
   const contractLinks = [
-    { label: "Bulwark Oracle", id: DEPLOYMENT.contracts.bulwarkOracle },
-    { label: "ChaosFeed (demo stand-in)", id: DEPLOYMENT.contracts.chaosFeed },
+    ...(DEPLOYMENT.contracts.bulwarkOracleV2
+      ? [{ label: "Oracle v2 (Live BTC/XLM)", id: DEPLOYMENT.contracts.bulwarkOracleV2 }]
+      : []),
+    { label: "Oracle v1 (Pools A/B)", id: DEPLOYMENT.contracts.bulwarkOracle },
     { label: "Reflector", id: DEPLOYMENT.contracts.reflector },
     { label: "RedStone", id: DEPLOYMENT.contracts.redstoneMulti },
-    ...( (DEPLOYMENT.contracts as Record<string, string>).shieldFactory
-      ? [{ label: "ShieldFactory", id: (DEPLOYMENT.contracts as Record<string, string>).shieldFactory }]
-      : [] ),
+    ...(DEPLOYMENT.contracts.chainlinkProxy
+      ? [{ label: "Chainlink Proxy", id: DEPLOYMENT.contracts.chainlinkProxy }]
+      : []),
+    { label: "ChaosFeed (DEMO attacker)", id: DEPLOYMENT.contracts.chaosFeed },
+    ...(DEPLOYMENT.contracts.shieldFactory
+      ? [{ label: "ShieldFactory", id: DEPLOYMENT.contracts.shieldFactory }]
+      : []),
   ];
 
   return (
@@ -237,25 +244,11 @@ export default function App() {
         <div className="view-toggle" role="tablist" aria-label="Dashboard view">
           <button
             role="tab"
-            aria-selected={mainView === "oracle" && assetKey === "XLM"}
-            className={mainView === "oracle" && assetKey === "XLM" ? "tab active" : "tab"}
-            onClick={() => {
-              setMainView("oracle");
-              setAssetKey("XLM");
-            }}
+            aria-selected={mainView === "oracle"}
+            className={mainView === "oracle" ? "tab active" : "tab"}
+            onClick={() => setMainView("oracle")}
           >
-            XLM · Live 3-source feed
-          </button>
-          <button
-            role="tab"
-            aria-selected={mainView === "oracle" && assetKey === "REDTEST"}
-            className={mainView === "oracle" && assetKey === "REDTEST" ? "tab active" : "tab"}
-            onClick={() => {
-              setMainView("oracle");
-              setAssetKey("REDTEST");
-            }}
-          >
-            REDTEST · 1-source RED demo
+            Oracle ({DEPLOYMENT.contracts.bulwarkOracleV2 ? "v2 Live" : "v1"})
           </button>
           <button
             role="tab"
@@ -263,7 +256,7 @@ export default function App() {
             className={mainView === "replay" ? "tab active" : "tab"}
             onClick={() => setMainView("replay")}
           >
-            Exploit Replay (Pool A vs B)
+            Exploit Replay (Pool A vs B · v1)
           </button>
           <button
             role="tab"
@@ -271,9 +264,30 @@ export default function App() {
             className={mainView === "shield" ? "tab active" : "tab"}
             onClick={() => setMainView("shield")}
           >
-            S4 · Shield
+            S4 · Shield (Pool B · v1)
           </button>
         </div>
+
+        {mainView === "oracle" && (
+          <div className="asset-pills" role="group" aria-label="Oracle asset selector">
+            {(
+              [
+                ["BTC", "BTC · 3 real sources"],
+                ["BTCDEMO", "BTCDEMO · live attack demo"],
+                ["XLM", DEPLOYMENT.contracts.bulwarkOracleV2 ? "XLM · 2 real sources" : "XLM · v1"],
+                ["REDTEST", "REDTEST · 1-source RED"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                className={assetKey === key ? "pill active" : "pill"}
+                onClick={() => setAssetKey(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {mainView === "replay" ? (
           <ExploitReplay />
@@ -299,10 +313,21 @@ export default function App() {
           </div>
         ) : snapshot && !snapshot.configured ? (
           <div className="card empty-state">
-            <h2>Asset not configured</h2>
+            <h2>{snapshot.notDeployed ? "Oracle v2 not deployed yet" : "Asset not configured"}</h2>
             <p>
-              <code>{snapshot.assetLabel}</code> has no configuration stored on
-              Bulwark Oracle.
+              {snapshot.notDeployed ? (
+                <>
+                  Run <code>node scripts/deploy-step5.mjs</code> with <code>stellar</code> CLI and
+                  testnet signer keys to deploy Bulwark Oracle v2 and register{" "}
+                  <code>{snapshot.assetKey}</code>. Switch to <code>XLM</code> or{" "}
+                  <code>REDTEST</code> to read Oracle v1 live.
+                </>
+              ) : (
+                <>
+                  <code>{snapshot.assetLabel}</code> has no configuration stored on Bulwark Oracle{" "}
+                  {snapshot.oracleVersion}.
+                </>
+              )}
             </p>
           </div>
         ) : (
@@ -312,12 +337,15 @@ export default function App() {
                 <div className="hero-top">
                   <div>
                     <div className="eyebrow">
-                      {snapshot.assetLabel} · 14 decimals · SEP-40
+                      {snapshot.assetLabel} · 14 decimals · SEP-40 ·{" "}
+                      <span className="oracle-tag">
+                        Oracle {snapshot.oracleVersion} ({shortId(snapshot.oracleId)})
+                      </span>
                     </div>
                     <div className="hero-price-row">
                       {snapshot.lastprice ? (
                         <span className="hero-price">
-                          ${formatPrice14(snapshot.lastprice.price14, 6)}
+                          ${formatPrice14(snapshot.lastprice.price14, snapshot.priceDecimals)}
                         </span>
                       ) : (
                         <span className="hero-price halted">No price: pool halted</span>
@@ -338,7 +366,7 @@ export default function App() {
 
                 <div className="hero-stats">
                   <div>
-                    <span className="stat-label">Last agreeing timestamp</span>
+                    <span className="stat-label">Oldest agreeing timestamp</span>
                     <span className="stat-value">
                       {snapshot.lastprice
                         ? `${formatAge(tickNowS - snapshot.lastprice.timestampS)} ago`
@@ -378,6 +406,7 @@ export default function App() {
                   median14={snapshot.medianForDisplay}
                   bandOkBps={snapshot.bandOkBps}
                   bandWarnBps={snapshot.bandWarnBps}
+                  priceDecimals={snapshot.priceDecimals}
                 />
               </section>
 
@@ -424,12 +453,19 @@ export default function App() {
                                   className="src-name"
                                 >
                                   {q.name}
+                                  {q.isDemoAttacker && (
+                                    <span className="demo-badge">DEMO attacker</span>
+                                  )}
                                 </a>
-                                <span className="src-label">{q.label}</span>
+                                <span className="src-label">
+                                  {q.label} · max age {formatAge(q.maxAgeS)}
+                                </span>
                               </div>
                             </td>
                             <td className="num">
-                              {hasPrice ? `$${formatPrice14(q.price14, 6)}` : "—"}
+                              {hasPrice
+                                ? `$${formatPrice14(q.price14, snapshot.priceDecimals)}`
+                                : "—"}
                             </td>
                             <td className="num">{ageStr}</td>
                             <td
@@ -456,10 +492,11 @@ export default function App() {
                 <div className="card attack-card">
                   <div className="card-head">
                     <div>
-                      <h2>Demo attack on the ChaosFeed stand-in</h2>
+                      <h2>Demo attack on BTCDEMO (ChaosFeed attacker)</h2>
                       <p className="card-hint">
-                        Signed locally by <code>keeper/server.mjs</code> — browser
-                        never holds a secret key.
+                        Manipulates the 4th <code>DEMO attacker</code> source on{" "}
+                        <code>BTCDEMO</code>; real <code>BTC</code> has no mock source. Signed
+                        locally by <code>keeper/server.mjs</code>.
                       </p>
                     </div>
                     <span
@@ -511,7 +548,7 @@ export default function App() {
                         onClick={() => triggerChaos("reset")}
                       >
                         Reset to live
-                        <span>Match Reflector</span>
+                        <span>Match BTC consensus</span>
                       </button>
                     </div>
                   ) : (
@@ -549,7 +586,7 @@ export default function App() {
 
                 <div className="card">
                   <div className="card-head">
-                    <h2>Tier History (XLM)</h2>
+                    <h2>Tier History (BTC / BTCDEMO)</h2>
                     <span className="card-hint">
                       Last {HISTORY_LIMIT} readings (in memory)
                     </span>
@@ -590,9 +627,12 @@ export default function App() {
 
       <footer className="footer">
         <p>
-          ChaosFeed, ref_feed_1, and ref_feed_2 are controllable DEMO stand-ins
-          used to replay thin-market attacks on mock tokens. Reflector and
-          RedStone are the real testnet oracles for live XLM.
+          Real testnet oracles integrated: <strong>Reflector</strong>, <strong>RedStone</strong>,
+          and <strong>Chainlink</strong> (Pyth is not integrated). <code>BTC</code> uses those 3
+          real sources with no mock. <code>BTCDEMO</code> adds <code>chaos_feed</code> as a 4th
+          DEMO attacker source. Pools A &amp; B (Exploit Replay &amp; Shield tabs) read original
+          Oracle v1 and mock stand-ins (<code>chaos_feed</code>, <code>ref_feed_1</code>,{" "}
+          <code>ref_feed_2</code>).
         </p>
       </footer>
     </div>

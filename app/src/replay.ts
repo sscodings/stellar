@@ -78,7 +78,17 @@ export interface ReplayResultJson {
   verdict: string;
   note?: string;
   lastprice?: number | null;
-  oracleDiag?: { tierName: string };
+  oracleDiag?: {
+    tier?: number;
+    tierName: string;
+    quotes?: Array<{
+      sourceIndex: number;
+      priceUsd: number;
+      timestampS: number;
+      status: number;
+      statusName: string;
+    }>;
+  };
   bobUsdcReceived?: number;
   trueCollateralUsd?: number;
   oraclePriceAfterSpike?: number | null;
@@ -86,9 +96,9 @@ export interface ReplayResultJson {
   initialHealthFactor?: number | null;
   afterDropHealthFactor?: number | null;
   oraclePriceAfterDrop?: number | null;
-  borrowAttempt?: { attemptedUsd: number; succeeded: boolean; txHash?: string; error?: string };
+  borrowAttempt?: { attemptedUsd: number; succeeded: boolean; txHash?: string; explorerUrl?: string; error?: string };
   normalBorrow?: { attemptedUsd: number; succeeded: boolean; txHash?: string; explorerUrl?: string; error?: string };
-  auctionAttempt?: { succeeded: boolean; txHash?: string; error?: string };
+  auctionAttempt?: { succeeded: boolean; txHash?: string; explorerUrl?: string; error?: string };
   steps: ReplayStep[];
 }
 
@@ -121,6 +131,7 @@ export interface ShieldResultJson {
   verdict?: string;
   repaid: number;
   tip: number;
+  defendTx?: string;
   hfInitial: number | null;
   hfBeforeDefend: number | null;
   hfAfterDefend: number | null;

@@ -171,7 +171,7 @@ export function ShieldTab() {
   const badge = shieldBadge(shield, lastRunFailed);
 
   return (
-    <div className="replay-wrap">
+    <div id="tour-shield" className="replay-wrap">
       <section className="card replay-controls">
         <div className="card-head">
           <div>

@@ -15,6 +15,14 @@ import {
 import { PriceBand } from "./components/PriceBand";
 import { ExploitReplay } from "./components/ExploitReplay";
 import { ShieldTab } from "./components/ShieldTab";
+import { NetworkBackground } from "./components/NetworkBackground";
+import { TopBar } from "./components/TopBar";
+import { DashboardIntro } from "./components/DashboardIntro";
+import { ActivityItem, ActivityStrip } from "./components/ActivityStrip";
+import { ExecutionTunnel } from "./components/ExecutionTunnel";
+import { GuidedTour } from "./components/GuidedTour";
+import { BUNDLED_RESULTS, BUNDLED_SHIELD } from "./bundledResults";
+import { getExtendedDeployment } from "./replay";
 
 const POLL_INTERVAL_MS = 5000;
 const HISTORY_LIMIT = 30;
@@ -44,9 +52,17 @@ function shortId(id: string): string {
 
 export default function App() {
   const [mainView, setMainView] = useState<"oracle" | "replay" | "shield">("oracle");
+  const hasV2 = Boolean(DEPLOYMENT.contracts.bulwarkOracleV2);
   const [assetKey, setAssetKey] = useState<AssetKey>(() =>
     DEPLOYMENT.contracts.bulwarkOracleV2 ? "BTC" : "XLM"
   );
+  const [showEdgeCase, setShowEdgeCase] = useState(false);
+  const [showLiveAsTunnel, setShowLiveAsTunnel] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tunnelPlayTrigger, setTunnelPlayTrigger] = useState(0);
+  const [liveActivity, setLiveActivity] = useState<ActivityItem[]>([]);
+  const lastTierByAssetRef = useRef<Partial<Record<AssetKey, TierCode>>>({});
   const [snapshot, setSnapshot] = useState<OracleSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +77,17 @@ export default function App() {
       try {
         const snap = await fetchOracleSnapshot(key);
         if (!mountedRef.current) return;
+        const prevTier = lastTierByAssetRef.current[key];
+        if (prevTier !== undefined && prevTier !== snap.tier) {
+          const item: ActivityItem = {
+            id: `tier-${key}-${snap.fetchedAtMs}`,
+            kind: "Live",
+            tsIso: new Date(snap.fetchedAtMs).toISOString(),
+            summary: `${key} tier changed ${TIER_META[prevTier].label} → ${TIER_META[snap.tier].label}`,
+          };
+          setLiveActivity((prev) => [item, ...prev].slice(0, 5));
+        }
+        lastTierByAssetRef.current[key] = snap.tier;
         setSnapshot(snap);
         setError(null);
         setLoading(false);
@@ -162,6 +189,19 @@ export default function App() {
         txHash: data.txHash,
         explorerUrl: data.explorerUrl,
       });
+      setLiveActivity((prev) =>
+        [
+          {
+            id: `chaos-${action}-${Date.now()}`,
+            kind: "Live" as const,
+            tsIso: new Date().toISOString(),
+            summary: `Triggered ${action} on ChaosFeed`,
+            txHash: data.txHash,
+            explorerUrl: data.explorerUrl,
+          },
+          ...prev,
+        ].slice(0, 5)
+      );
       setAssetKey("BTCDEMO");
       await load("BTCDEMO");
     } catch (err) {
@@ -179,6 +219,7 @@ export default function App() {
     `${DEPLOYMENT.explorerBase}/contract/${id}`;
   const isPending = txFeedback?.state === "pending";
 
+  const extDep = getExtendedDeployment();
   const contractLinks = [
     ...(DEPLOYMENT.contracts.bulwarkOracleV2
       ? [{ label: "Oracle v2 (Live BTC/XLM)", id: DEPLOYMENT.contracts.bulwarkOracleV2 }]
@@ -187,31 +228,108 @@ export default function App() {
     { label: "Reflector", id: DEPLOYMENT.contracts.reflector },
     { label: "RedStone", id: DEPLOYMENT.contracts.redstoneMulti },
     ...(DEPLOYMENT.contracts.chainlinkProxy
-      ? [{ label: "Chainlink Proxy", id: DEPLOYMENT.contracts.chainlinkProxy }]
+      ? [
+          {
+            label: hasV2
+              ? "Chainlink Proxy"
+              : "Chainlink Proxy (not used by Oracle v1)",
+            id: DEPLOYMENT.contracts.chainlinkProxy,
+          },
+        ]
       : []),
-    { label: "ChaosFeed (DEMO attacker)", id: DEPLOYMENT.contracts.chaosFeed },
+    { label: "ChaosFeed (DEMO stand-in)", id: DEPLOYMENT.contracts.chaosFeed },
+    ...(extDep.contracts.refFeed1
+      ? [{ label: "ref_feed_1 (DEMO stand-in)", id: extDep.contracts.refFeed1 }]
+      : []),
+    ...(extDep.contracts.refFeed2
+      ? [{ label: "ref_feed_2 (DEMO stand-in)", id: extDep.contracts.refFeed2 }]
+      : []),
     ...(DEPLOYMENT.contracts.shieldFactory
       ? [{ label: "ShieldFactory", id: DEPLOYMENT.contracts.shieldFactory }]
       : []),
+    ...(extDep.pools?.A?.id
+      ? [{ label: "Pool A (Stock)", id: extDep.pools.A.id }]
+      : []),
+    ...(extDep.pools?.B?.id
+      ? [{ label: "Pool B (Bulwark)", id: extDep.pools.B.id }]
+      : []),
   ];
 
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="logo-mark" aria-hidden="true">B</div>
-          <div>
-            <div className="brand-row">
-              <h1>Bulwark Oracle</h1>
-              <span className="net-badge">Testnet</span>
-            </div>
-            <p className="subtitle">
-              Multi-source SEP-40 price guard for Blend lending pools
-            </p>
-          </div>
-        </div>
+  const savedActivity: ActivityItem[] = [];
+  if (BUNDLED_SHIELD?.defendTx || BUNDLED_SHIELD?.steps?.find((s) => s.label === "defend" && s.txHash)) {
+    const defendStep = BUNDLED_SHIELD.steps.find((s) => s.label === "defend" && s.txHash);
+    const txHash = defendStep?.txHash ?? BUNDLED_SHIELD.defendTx;
+    savedActivity.push({
+      id: `saved-s4-${BUNDLED_SHIELD.ranAt}`,
+      kind: "Saved testnet run",
+      tsIso: BUNDLED_SHIELD.ranAt,
+      summary: `S4 Shield defend: repaid $${BUNDLED_SHIELD.repaid.toFixed(2)} tUSDC (tip $${BUNDLED_SHIELD.tip.toFixed(2)})`,
+      txHash,
+      explorerUrl: defendStep?.explorerUrl ?? (txHash ? `${DEPLOYMENT.explorerBase}/tx/${txHash}` : undefined),
+    });
+  }
+  if (BUNDLED_RESULTS.s1A?.borrowAttempt?.txHash) {
+    savedActivity.push({
+      id: `saved-s1a-${BUNDLED_RESULTS.s1A.ranAt}`,
+      kind: "Saved testnet run",
+      tsIso: BUNDLED_RESULTS.s1A.ranAt,
+      summary: `S1 Pool A drained $${BUNDLED_RESULTS.s1A.bobUsdcReceived?.toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC`,
+      txHash: BUNDLED_RESULTS.s1A.borrowAttempt.txHash,
+      explorerUrl: BUNDLED_RESULTS.s1A.borrowAttempt.explorerUrl,
+    });
+  }
+  if (BUNDLED_RESULTS.s1B?.normalBorrow?.txHash) {
+    savedActivity.push({
+      id: `saved-s1b-${BUNDLED_RESULTS.s1B.ranAt}`,
+      kind: "Saved testnet run",
+      tsIso: BUNDLED_RESULTS.s1B.ranAt,
+      summary: `S1 Pool B blocked oversized borrow; $${BUNDLED_RESULTS.s1B.normalBorrow.attemptedUsd.toLocaleString("en-US")} legit borrow OK`,
+      txHash: BUNDLED_RESULTS.s1B.normalBorrow.txHash,
+      explorerUrl: BUNDLED_RESULTS.s1B.normalBorrow.explorerUrl,
+    });
+  }
+  if (BUNDLED_RESULTS.s2A?.auctionAttempt?.txHash) {
+    savedActivity.push({
+      id: `saved-s2a-${BUNDLED_RESULTS.s2A.ranAt}`,
+      kind: "Saved testnet run",
+      tsIso: BUNDLED_RESULTS.s2A.ranAt,
+      summary: `S2 Pool A opened 50% liquidation auction (HF ${BUNDLED_RESULTS.s2A.afterDropHealthFactor?.toFixed(2)})`,
+      txHash: BUNDLED_RESULTS.s2A.auctionAttempt.txHash,
+      explorerUrl: BUNDLED_RESULTS.s2A.auctionAttempt.explorerUrl,
+    });
+  }
+  savedActivity.sort((a, b) => Date.parse(b.tsIso) - Date.parse(a.tsIso));
+  const activityItems = [...liveActivity, ...savedActivity].slice(0, 5);
 
-        <div className="header-right">
+  const showAttackControls = hasV2 && assetKey === "BTCDEMO";
+  const tabTitle =
+    mainView === "oracle"
+      ? "Live price"
+      : mainView === "replay"
+        ? "Attack replay"
+        : "Auto-repay shield";
+
+  return (
+    <div className="page-layer">
+      <NetworkBackground interactive={false} dimmed={true} />
+      <TopBar
+        mode="dashboard"
+        activeTab={mainView}
+        onSelectTab={setMainView}
+        onRefresh={() => load(assetKey)}
+        refreshDisabled={loading}
+        onStartTour={() => {
+          setTourStep(0);
+          setTourOpen(true);
+        }}
+      />
+      <div className="shell">
+        <div className="dash-header">
+          <h1 className="dash-title">
+            Bulwark
+            <span className="dash-title-sep">/</span>
+            <span className="dash-title-tab">{tabTitle}</span>
+          </h1>
           <div className="refresh-meta">
             <span className="pulse-dot" />
             <span>
@@ -220,30 +338,16 @@ export default function App() {
                 : "Connecting…"}
             </span>
           </div>
-          <button
-            className="btn-ghost"
-            onClick={() => load(assetKey)}
-            disabled={loading}
-          >
-            Refresh
-          </button>
         </div>
-      </header>
 
-      <section className="contract-strip" aria-label="Deployed testnet contracts">
-        {contractLinks.map((c) => (
-          <a
-            key={c.id}
-            href={explorerContract(c.id)}
-            target="_blank"
-            rel="noreferrer"
-            className="contract-chip"
-          >
-            <span className="chip-label">{c.label}</span>
-            <code className="chip-id">{shortId(c.id)}</code>
-          </a>
-        ))}
-      </section>
+        <DashboardIntro
+          onSeeAttackBlocked={() => {
+            setMainView("replay");
+            setTunnelPlayTrigger((n) => n + 1);
+          }}
+        />
+
+        <ActivityStrip items={activityItems} />
 
       <main className="content">
         <div className="view-toggle" role="tablist" aria-label="Dashboard view">
@@ -253,7 +357,7 @@ export default function App() {
             className={mainView === "oracle" ? "tab active" : "tab"}
             onClick={() => setMainView("oracle")}
           >
-            Oracle ({DEPLOYMENT.contracts.bulwarkOracleV2 ? "v2 Live" : "v1"})
+            Live price
           </button>
           <button
             role="tab"
@@ -261,7 +365,7 @@ export default function App() {
             className={mainView === "replay" ? "tab active" : "tab"}
             onClick={() => setMainView("replay")}
           >
-            Exploit Replay (Pool A vs B · v1)
+            Attack replay
           </button>
           <button
             role="tab"
@@ -269,33 +373,72 @@ export default function App() {
             className={mainView === "shield" ? "tab active" : "tab"}
             onClick={() => setMainView("shield")}
           >
-            S4 · Shield (Pool B · v1)
+            Auto-repay shield
           </button>
         </div>
 
         {mainView === "oracle" && (
-          <div className="asset-pills" role="group" aria-label="Oracle asset selector">
-            {(
-              [
-                ["BTC", "BTC · 3 real sources"],
-                ["BTCDEMO", "BTCDEMO · live attack demo"],
-                ["XLM", DEPLOYMENT.contracts.bulwarkOracleV2 ? "XLM · 2 real sources" : "XLM · v1"],
-                ["REDTEST", "REDTEST · 1-source RED"],
-              ] as const
-            ).map(([key, label]) => (
+          <div>
+            <div className="asset-pills" role="group" aria-label="Oracle asset selector">
+              {(
+                [
+                  ...(hasV2
+                    ? ([
+                        ["BTC", "BTC · 3 real sources"],
+                        ["BTCDEMO", "BTCDEMO · live attack demo"],
+                      ] as const)
+                    : []),
+                  ["XLM", hasV2 ? "XLM · 2 real sources" : "XLM · Oracle v1"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={assetKey === key ? "pill active" : "pill"}
+                  onClick={() => setAssetKey(key)}
+                >
+                  {label}
+                </button>
+              ))}
               <button
-                key={key}
-                className={assetKey === key ? "pill active" : "pill"}
-                onClick={() => setAssetKey(key)}
+                type="button"
+                className={showEdgeCase || assetKey === "REDTEST" ? "pill active" : "pill"}
+                onClick={() => {
+                  const next = !showEdgeCase;
+                  setShowEdgeCase(next);
+                  if (next) {
+                    setAssetKey("REDTEST");
+                  } else if (assetKey === "REDTEST") {
+                    setAssetKey(hasV2 ? "BTC" : "XLM");
+                  }
+                }}
               >
-                {label}
+                Edge cases
               </button>
-            ))}
+            </div>
+            {(showEdgeCase || assetKey === "REDTEST") && (
+              <div className="edge-box">
+                <span>
+                  <strong>REDTEST:</strong> pairs Reflector XLM with an unset
+                  ChaosFeed and <code>min_agree = 2</code>, forcing Bulwark to
+                  fail closed (<code>RED</code> / <code>None</code>) when quorum
+                  is lost.
+                </span>
+                {assetKey !== "REDTEST" && (
+                  <button
+                    type="button"
+                    className="btn-ghost small"
+                    onClick={() => setAssetKey("REDTEST")}
+                  >
+                    Inspect REDTEST
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {mainView === "replay" ? (
-          <ExploitReplay />
+          <ExploitReplay autoPlayTunnelTrigger={tunnelPlayTrigger} />
         ) : mainView === "shield" ? (
           <ShieldTab />
         ) : (
@@ -338,7 +481,7 @@ export default function App() {
         ) : (
           snapshot && (
             <>
-              <section className={`card hero-card tier-border-${tierMeta.cls}`}>
+              <section id="tour-live-price" className={`card hero-card tier-border-${tierMeta.cls}`}>
                 <div className="hero-top">
                   <div>
                     <div className="eyebrow">
@@ -371,7 +514,11 @@ export default function App() {
 
                 <div className="hero-stats">
                   <div>
-                    <span className="stat-label">Oldest agreeing timestamp</span>
+                    <span className="stat-label">
+                      {snapshot.oracleVersion === "v1"
+                        ? "Newest agreeing timestamp"
+                        : "Oldest agreeing timestamp"}
+                    </span>
                     <span className="stat-value">
                       {snapshot.lastprice
                         ? `${formatAge(tickNowS - snapshot.lastprice.timestampS)} ago`
@@ -415,86 +562,198 @@ export default function App() {
                 />
               </section>
 
+              {showLiveAsTunnel ? (
+                <div>
+                  <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-ghost small"
+                      onClick={() => setShowLiveAsTunnel(false)}
+                    >
+                      Show as source checks
+                    </button>
+                  </div>
+                  <ExecutionTunnel mode="live" liveSnapshot={snapshot} />
+                </div>
+              ) : (
               <section className="card">
                 <div className="card-head">
-                  <h2>Upstream Sources</h2>
-                  <span className="card-hint">
-                    Normalized to 14 decimals and second timestamps
-                  </span>
+                  <h2>Source Pipeline</h2>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    <span className="card-hint">
+                      Each source passes through read, freshness, outlier, and quorum checks
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost small"
+                      onClick={() => setShowLiveAsTunnel(true)}
+                    >
+                      Show as tunnel
+                    </button>
+                  </div>
                 </div>
-                <div className="table-wrap">
-                  <table className="sources-table">
-                    <thead>
-                      <tr>
-                        <th>Source</th>
-                        <th>Normalized Price</th>
-                        <th>Age</th>
-                        <th>Deviation</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {snapshot.quotes.map((q) => {
-                        const statusText = STATUS_LABEL[q.status];
-                        const hasPrice = q.price14 > 0n;
-                        const ageStr =
-                          q.timestampS > 0
-                            ? formatAge(tickNowS - q.timestampS)
-                            : "—";
-                        const devStr =
-                          hasPrice && snapshot.medianForDisplay
-                            ? formatPct(
-                                deviationPct(q.price14, snapshot.medianForDisplay)
-                              )
-                            : "—";
-                        return (
-                          <tr key={q.sourceIndex}>
-                            <td>
-                              <div className="src-cell">
-                                <a
-                                  href={explorerContract(q.contract)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="src-name"
-                                >
-                                  {q.name}
-                                  {q.isDemoAttacker && (
-                                    <span className="demo-badge">DEMO attacker</span>
-                                  )}
-                                </a>
-                                <span className="src-label">
-                                  {q.label} · max age {formatAge(q.maxAgeS)}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="num">
+                <div className="pipeline-list">
+                  {snapshot.quotes.map((q) => {
+                    const statusText = STATUS_LABEL[q.status];
+                    const hasPrice = q.price14 > 0n;
+                    const ageStr =
+                      q.timestampS > 0
+                        ? formatAge(tickNowS - q.timestampS)
+                        : "—";
+                    const devStr =
+                      q.status === 1
+                        ? "not counted"
+                        : hasPrice && snapshot.medianForDisplay
+                          ? formatPct(
+                              deviationPct(q.price14, snapshot.medianForDisplay)
+                            )
+                          : "—";
+                    const agreeingCount = snapshot.quotes.filter(
+                      (x) => x.status === 0
+                    ).length;
+                    const quorumMet = agreeingCount >= snapshot.minAgree;
+
+                    const readFail = q.status === 3 || !hasPrice;
+                    const freshFail = !readFail && q.status === 1;
+                    const outlierFail = !readFail && !freshFail && q.status === 2;
+                    const quorumFail =
+                      !readFail && !freshFail && !outlierFail && !quorumMet;
+
+                    return (
+                      <div
+                        key={q.sourceIndex}
+                        className={`pipeline-row ${
+                          q.status !== 0 || !quorumMet ? "pipeline-row-stopped" : ""
+                        }`}
+                      >
+                        <div className="pipeline-head">
+                          <div className="pipeline-title">
+                            <a
+                              href={explorerContract(q.contract)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="src-name"
+                            >
+                              {q.sourceIndex + 1}. {q.name}
+                            </a>
+                            {q.isDemoAttacker && (
+                              <span className="demo-badge">DEMO attacker</span>
+                            )}
+                            <span className="src-label">{q.label}</span>
+                          </div>
+                          <div className="pipeline-meta mono">
+                            <span>
                               {hasPrice
                                 ? `$${formatPrice14(q.price14, snapshot.priceDecimals)}`
-                                : "—"}
-                            </td>
-                            <td className="num">{ageStr}</td>
-                            <td
-                              className={
-                                q.status === 2 ? "num dev-outlier" : "num"
-                              }
-                            >
-                              {devStr}
-                            </td>
-                            <td>
-                              <span className={`status-chip status-${statusText}`}>
-                                {statusText}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                                : "No quote"}
+                            </span>
+                            <span>dev: {devStr}</span>
+                            <span className={`status-chip status-${statusText}`}>
+                              {statusText}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pipeline-steps">
+                          <div
+                            className={`pipe-step ${
+                              readFail ? "pipe-step-fail" : "pipe-step-pass"
+                            }`}
+                          >
+                            <span className="pipe-step-name">1. Read</span>
+                            <span className="pipe-step-val">
+                              {readFail ? "Stopped: no quote returned" : "OK"}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`pipe-step ${
+                              readFail
+                                ? "pipe-step-skip"
+                                : freshFail
+                                  ? "pipe-step-fail"
+                                  : "pipe-step-pass"
+                            }`}
+                          >
+                            <span className="pipe-step-name">2. Freshness</span>
+                            <span className="pipe-step-val">
+                              {readFail
+                                ? "—"
+                                : freshFail
+                                  ? `Stopped: ${ageStr} > ${formatAge(q.maxAgeS)}`
+                                  : `OK (${ageStr})`}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`pipe-step ${
+                              readFail || freshFail
+                                ? "pipe-step-skip"
+                                : outlierFail
+                                  ? "pipe-step-fail"
+                                  : "pipe-step-pass"
+                            }`}
+                          >
+                            <span className="pipe-step-name">3. Outlier</span>
+                            <span className="pipe-step-val">
+                              {readFail || freshFail
+                                ? "—"
+                                : outlierFail
+                                  ? `Stopped: ${devStr} > ±${(snapshot.bandWarnBps / 100).toFixed(1)}%`
+                                  : `In band (${devStr})`}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`pipe-step ${
+                              readFail || freshFail || outlierFail
+                                ? "pipe-step-skip"
+                                : quorumFail
+                                  ? "pipe-step-fail"
+                                  : "pipe-step-pass"
+                            }`}
+                          >
+                            <span className="pipe-step-name">4. Quorum</span>
+                            <span className="pipe-step-val">
+                              {readFail || freshFail || outlierFail
+                                ? "—"
+                                : quorumFail
+                                  ? `Stopped: ${agreeingCount} < ${snapshot.minAgree}`
+                                  : `OK (${agreeingCount}/${snapshot.minAgree})`}
+                            </span>
+                          </div>
+
+                          <div
+                            className={`pipe-step ${
+                              q.status === 0 && quorumMet
+                                ? "pipe-step-pass"
+                                : "pipe-step-fail"
+                            }`}
+                          >
+                            <span className="pipe-step-name">5. Result</span>
+                            <span className="pipe-step-val">
+                              {readFail
+                                ? "Ignored"
+                                : freshFail
+                                  ? "Not counted"
+                                  : outlierFail
+                                    ? "Excluded"
+                                    : quorumFail
+                                      ? "Halted (RED)"
+                                      : "Used in median"}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
+              )}
 
               <section className="grid-2">
-                <div className="card attack-card">
+                {showAttackControls ? (
+                <div id="tour-attack-demo" className="card attack-card">
                   <div className="card-head">
                     <div>
                       <h2>Demo attack on BTCDEMO (ChaosFeed attacker)</h2>
@@ -558,7 +817,14 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="hint-box">
-                      Static read-only mode — local keeper server (<code>127.0.0.1:8787</code>) is not connected. Live on-chain reads remain active.
+                      Keeper server offline.{" "}
+                      <button
+                        type="button"
+                        className="btn-ghost small"
+                        onClick={() => setMainView("replay")}
+                      >
+                        View saved attack replay →
+                      </button>
                     </div>
                   )}
 
@@ -588,6 +854,30 @@ export default function App() {
                     </div>
                   )}
                 </div>
+                ) : (
+                <div id="tour-attack-demo" className="card">
+                  <div className="card-head">
+                    <h2>Saved Attack Replay</h2>
+                    <span className="card-hint">
+                      {hasV2
+                        ? "Switch to BTCDEMO for live ChaosFeed attack controls"
+                        : "Oracle v2 / BTCDEMO not deployed here"}
+                    </span>
+                  </div>
+                  <p className="hero-reason" style={{ marginTop: 0 }}>
+                    {BUNDLED_RESULTS.s1A && BUNDLED_RESULTS.s1B
+                      ? `Testnet S1 replay: Stock Pool A lent $${BUNDLED_RESULTS.s1A.bobUsdcReceived?.toLocaleString("en-US", { maximumFractionDigits: 2 })} against $${BUNDLED_RESULTS.s1A.trueCollateralUsd?.toLocaleString("en-US", { maximumFractionDigits: 2 })} collateral; Bulwark Pool B blocked the oversized borrow and allowed a $${BUNDLED_RESULTS.s1B.bobUsdcReceived?.toLocaleString("en-US", { maximumFractionDigits: 2 })} legitimate borrow.`
+                      : "Inspect the saved S1–S3 attack replays and S4 auto-repay shield results."}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setMainView("replay")}
+                  >
+                    Open Attack replay →
+                  </button>
+                </div>
+                )}
 
                 <div className="card">
                   <div className="card-head">
@@ -633,16 +923,57 @@ export default function App() {
         )}
       </main>
 
+      <section className="card" style={{ marginTop: 18 }} aria-label="Deployed contracts">
+        <div className="card-head">
+          <h2>Deployed contracts</h2>
+          <span className="card-hint">Stellar Testnet</span>
+        </div>
+        <div className="contract-strip" style={{ marginTop: 8, marginBottom: 0 }}>
+          {contractLinks.map((c) => (
+            <a
+              key={c.id}
+              href={explorerContract(c.id)}
+              target="_blank"
+              rel="noreferrer"
+              className="contract-chip"
+            >
+              <span className="chip-label">{c.label}</span>
+              <code className="chip-id">{shortId(c.id)}</code>
+            </a>
+          ))}
+        </div>
+      </section>
+
       <footer className="footer">
         <p>
-          Real testnet oracles integrated: <strong>Reflector</strong>, <strong>RedStone</strong>,
-          and <strong>Chainlink</strong> (Pyth is not integrated). <code>BTC</code> uses those 3
-          real sources with no mock. <code>BTCDEMO</code> adds <code>chaos_feed</code> as a 4th
-          DEMO attacker source. Pools A &amp; B (Exploit Replay &amp; Shield tabs) read original
-          Oracle v1 and mock stand-ins (<code>chaos_feed</code>, <code>ref_feed_1</code>,{" "}
+          {DEPLOYMENT.contracts.bulwarkOracleV2 ? (
+            <>
+              Real testnet oracles integrated: <strong>Reflector</strong>,{" "}
+              <strong>RedStone</strong>, and <strong>Chainlink</strong> (Pyth is not
+              integrated). <code>BTC</code> uses those 3 real sources with no mock.{" "}
+              <code>BTCDEMO</code> adds <code>chaos_feed</code> as a 4th DEMO attacker
+              source.{" "}
+            </>
+          ) : (
+            <>
+              Real testnet oracles integrated: <strong>Reflector</strong> and{" "}
+              <strong>RedStone</strong>. On Oracle v1, <code>XLM</code> pairs those
+              with <code>chaos_feed</code> as a controllable DEMO stand-in.{" "}
+            </>
+          )}
+          Pools A &amp; B (Attack replay &amp; Auto-repay shield tabs) read original Oracle v1 and
+          mock stand-ins (<code>chaos_feed</code>, <code>ref_feed_1</code>,{" "}
           <code>ref_feed_2</code>).
         </p>
       </footer>
+      <GuidedTour
+        open={tourOpen}
+        stepIndex={tourStep}
+        onStepChange={setTourStep}
+        onSelectTab={setMainView}
+        onClose={() => setTourOpen(false)}
+      />
+      </div>
     </div>
   );
 }

@@ -33,10 +33,10 @@ export function PriceBand({
   const maxPct = Math.max(5, warnPct * 1.65);
 
   const width = 760;
-  const height = 112;
+  const height = 148;
   const padX = 76;
   const innerW = width - padX * 2;
-  const centerY = 50;
+  const centerY = 74;
 
   const toX = (pct: number) => {
     const clamped = Math.max(-maxPct, Math.min(maxPct, pct));
@@ -71,20 +71,33 @@ export function PriceBand({
           })
       : [];
 
-  // Slightly fan coincident dots vertically along the bar so every dot stays visible.
+  // Fan coincident dots both vertically and horizontally so r=11 circles never overlap.
   const sortedByX = [...plotted].sort((a, b) => a.x - b.x);
-  const dotY = new Map<number, number>();
-  let clusterIdx = 0;
-  let prevX = -9999;
+  const dotPos = new Map<number, { x: number; y: number }>();
+  const clusters: Array<typeof sortedByX> = [];
   for (const item of sortedByX) {
-    if (Math.abs(item.x - prevX) < 18) {
-      clusterIdx += 1;
+    const lastCluster = clusters[clusters.length - 1];
+    if (lastCluster && Math.abs(item.x - lastCluster[0].x) < 28) {
+      lastCluster.push(item);
     } else {
-      clusterIdx = 0;
+      clusters.push([item]);
     }
-    const offsets = [0, -14, 14, -26, 26];
-    dotY.set(item.q.sourceIndex, centerY + offsets[clusterIdx % offsets.length]);
-    prevX = item.x;
+  }
+  const yOffsets = [-20, 20, -36, 36];
+  const xOffsets = [-14, 14, -26, 26];
+  for (const cluster of clusters) {
+    if (cluster.length === 1) {
+      dotPos.set(cluster[0].q.sourceIndex, { x: cluster[0].x, y: centerY });
+    } else {
+      cluster.forEach((item, idx) => {
+        const dx = xOffsets[idx % xOffsets.length];
+        const dy = yOffsets[idx % yOffsets.length];
+        dotPos.set(item.q.sourceIndex, {
+          x: Math.max(24, Math.min(width - 24, item.x + dx)),
+          y: centerY + dy,
+        });
+      });
+    }
   }
 
   return (
@@ -172,9 +185,11 @@ export function PriceBand({
           </text>
 
           {/* Numbered markers (details in responsive row below — zero overlap!) */}
-          {plotted.map(({ q, x, overflowLeft, overflowRight }) => {
+          {plotted.map(({ q, overflowLeft, overflowRight }) => {
             const isOutlier = q.status === 2;
-            const cy = dotY.get(q.sourceIndex) ?? centerY;
+            const pos = dotPos.get(q.sourceIndex) ?? { x: padX, y: centerY };
+            const x = pos.x;
+            const cy = pos.y;
             const tag = `${q.sourceIndex + 1}`;
             return (
               <g key={q.sourceIndex} className={isOutlier ? "dot-outlier" : "dot-used"}>
@@ -227,10 +242,14 @@ export function PriceBand({
                 </div>
                 <div className="band-card-meta mono">
                   <span>{hasPrice ? `$${formatPrice14(q.price14, priceDecimals)}` : "No quote"}</span>
-                  {pct !== null && (
-                    <span className={q.status === 2 ? "dev-outlier" : ""}>
-                      {formatPct(pct)}
-                    </span>
+                  {q.status === 1 ? (
+                    <span>not counted</span>
+                  ) : (
+                    pct !== null && (
+                      <span className={q.status === 2 ? "dev-outlier" : ""}>
+                        {formatPct(pct)}
+                      </span>
+                    )
                   )}
                 </div>
               </div>

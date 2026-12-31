@@ -3,12 +3,8 @@
 ## Multi-source Oracle, Fail-Closed Risk Controls & Automated Shielding on Stellar
 
 > **Network:** Stellar Testnet  
-> **Status:** Oracle V2 is deployed and its live BTCDEMO spike/reset
-> test has passed, based on the latest project verification shared by
-> the project owner.  
-> **Important:** Ensure `deployments/testnet.json` includes the
-> deployed Oracle V2 contract address (`CA3AQT3GVMMN6RNIEMIH2K63UNK4AD4V34GPH4CM3ZR7DGECMSU3E2CD`). See
-> [Deployment state and repository snapshot warning](#deployment-state-and-repository-snapshot-warning).
+> **Live demo:** https://bulwark-red.vercel.app  
+> **Code:** https://github.com/sscodings/stellar
 
 ------------------------------------------------------------------------
 
@@ -33,7 +29,9 @@ It combines:
 5. **Keeper and replay tools** — scripts and a local HTTP service for
    reads, controlled testnet scenarios, result capture, and Shield
    defence.
-6. **React dashboard** — a landing page and three dashboard sections:
+6. **Blackout Repay** — an optional Shield mode that repays a small,
+   pre-approved amount when the oracle gives no price.
+7. **React dashboard** — a landing page and three dashboard sections:
    Oracle, Exploit Replay, and Shield.
 
 Bulwark is a **testnet research/demo project**, not a production lending
@@ -49,6 +47,25 @@ Bulwark's Oracle V2 checks multiple independent sources and can reject a
 source that deviates too far from the agreeing group. If there are not
 enough usable agreeing sources, it fails closed by returning no usable
 price and a RED tier.
+
+### Blackout Repay result (testnet)
+
+Two Shields hold matching positions at health factor 1.20. The price
+becomes unavailable, then returns 20% lower.
+
+| | Blackout Repay OFF | Blackout Repay ON |
+|---|---|---|
+| Repaid during blackout | 0 | 850 tUSDC (keeper tip 4.25 tUSDC) |
+| Health after price returns | 0.96 | 1.16 |
+| Outcome | Liquidatable | Safe |
+
+- `record_health`: [`caa91a73…`](https://stellar.expert/explorer/testnet/tx/caa91a739b77e97d9f095e49e8211384276744acf607c9657fdc92e07aed9ac2)
+- `blackout_repay`: [`d39e72a6…`](https://stellar.expert/explorer/testnet/tx/d39e72a62f2d745004ac0e00a17fdb01fe085a22f0076304b1aebe0d9900499b)
+- Full record: [`replay/results/blackout.json`](replay/results/blackout.json)
+
+The replay uses mock feeds and tokens on Pool B (Oracle V1). The blackout is
+simulated by clearing feeds, and the keeper account also owns the protected
+Shield. Rejected calls are checked in simulation and have no transaction.
 
 ## 2. Core concepts
 
@@ -213,24 +230,18 @@ The exact contract source is in:
 | Component | Testnet address | Role |
 |---|---|---|
 | Oracle V2 | `CA3AQT3GVMMN6RNIEMIH2K63UNK4AD4V34GPH4CM3ZR7DGECMSU3E2CD` | Live BTC/BTCDEMO/XLM/REDTEST oracle. |
-| Oracle V2 WASM hash | `f53c437a93821146b686dde6ff7a3d1f0a35b08949641d2fab7a67be09d6593e` | Deployed WASM hash reported in project verification. |
+| Oracle V2 WASM hash | `f53c437a93821146b686dde6ff7a3d1f0a35b08949641d2fab7a67be09d6593e` | Deployed WASM hash. |
 | Oracle V1 | `CB7Z7HYHDM5XKJXDIGZJENPB5CEUIZ5MM5YAGTAUSVBTA4QQZLKJGNH4` | Existing Oracle V1; Pool B remains bound to it. |
 | ChaosFeed | `CDSOMTCNA5GNJI2AZO7YKBM6QSXDTKVLJBHQUHDXG4CK7KZM52EEK5SO` | Pool A demo feed and BTCDEMO/REDTEST test source. |
 | Reflector | `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63` | SEP-40 feed. |
 | RedStone Multi-feed | `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3` | Multi-feed source. |
 | Chainlink Proxy | `CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4` | Data Feeds proxy for BTC/USD. |
 | ShieldFactory | `CA3AVJBDFR436GNPY54ZJ6CR5X43VFL42APKYMJ2EUMB3XMGFC6RWQO6` | Shield deployment registry. |
+| ShieldFactory V2 | `CCWWWFFEFGGPI6X2ZDPXHEL2MSIHPF6JCS45H4XUHK5F5DL5LD5VBGYF` | Deploys Shields with Blackout Repay. |
 | Pool A (`BulwarkDemoA`) | `CCREBMPPURXEZYLVUVDOQWRHZ46ZNQGIMGDUO5WJTWPS3DK3VCO3EIRG` | Bound to ChaosFeed. |
 | Pool B (`BulwarkDemoB`) | `CCGK53HG4B2YO5IOUBWGGAYBGQQLTIURE4IUSB6QH7GDKYVTUUPOFRO6` | Bound to Oracle V1. |
 
-### Deployment state and repository snapshot warning
-
-The latest verification shared for this project confirms:
-- Oracle V2 address: `CA3AQT3GVMMN6RNIEMIH2K63UNK4AD4V34GPH4CM3ZR7DGECMSU3E2CD`
-- WASM hash: `f53c437a93821146b686dde6ff7a3d1f0a35b08949641d2fab7a67be09d6593e`
-- BTC, BTCDEMO and XLM read GREEN.
-- REDTEST remains intentionally RED.
-- The BTCDEMO spike/reset test passed.
+### Redeployment warning
 
 **Do not run `node scripts/deploy-step5.mjs` on a stale snapshot without
 first ensuring the already-deployed V2 address and WASM hash are present
@@ -297,6 +308,7 @@ them casually on a shared testnet.
 - Health factor and trigger/target values.
 - Reserve and remaining 24-hour cap.
 - Latest S4 defence result, repayment, tip and health-factor changes.
+- Blackout Repay: side-by-side OFF and ON replay with a step timeline.
 
 ### Frontend data flow
 
@@ -361,6 +373,7 @@ should be disabled and the demo should use read-only/saved evidence.
 | POST | `/replay/s3` | Run S3 replay | **Yes** |
 | POST | `/replay/reset` | Reset replay feeds/state | **Yes** |
 | POST | `/replay/shield` | Run S4 Shield replay | **Yes** |
+| POST | `/replay/blackout` | Run Blackout Repay replay | **Yes** |
 
 ## 9. Demonstration scenarios S1–S4
 
@@ -377,10 +390,9 @@ running Oracle V2.
 
 ## 10. Verified Oracle V2 live attack test
 
-The following results were reported after a controlled BTCDEMO test on
-Stellar Testnet:
+Results recorded from a controlled BTCDEMO test on Stellar Testnet:
 
-| Stage | BTCDEMO tier | Reported price |
+| Stage | BTCDEMO tier | Price |
 |---|---|---:|
 | Before spike | GREEN | \$48,868.05 |
 | After 100× ChaosFeed spike | AMBER | \$48,868.05 |
@@ -391,7 +403,7 @@ Stellar Testnet:
 - Reset transaction:
   `7b58518fd27b5b036059412bf6841bd5961e12c6ed2bc46d50dd270048ff605d`
 
-The final read-only verification reported:
+The final read-only check showed:
 - BTC: GREEN, `$48,868.05`
 - BTCDEMO: GREEN, `$48,868.05`; ChaosFeed quote was used and matched the baseline.
 - XLM: GREEN, `$0.111682`
@@ -430,6 +442,7 @@ stellar/
 ├── replay/
 │   ├── s1.mjs, s2.mjs, s3.mjs   # Replay scenarios
 │   ├── shield.mjs               # S4 Shield scenario
+│   ├── blackout.mjs             # Blackout Repay scenario
 │   ├── liveOracleCheck.mjs      # BTC/BTCDEMO live oracle check + spike/reset
 │   ├── summary.mjs              # HTML/JSON summary
 │   └── results/                 # Saved scenario results
@@ -527,10 +540,10 @@ loads.
 
 ## 14. Test evidence and known limitations
 
-### Recorded test evidence from supplied project reports
+### Recorded test evidence
 
-- Rust contracts: 44 passed, 0 failed across four contracts.
-- Node tests: 35 passed, 0 failed across 10 suites (`node --test replay/*.test.mjs`).
+- Rust contracts: 57 passed, 0 failed across four contracts.
+- Node tests: 39 passed, 0 failed across 11 suites (`node --test replay/*.test.mjs`).
 - Frontend TypeScript/Vite build: passed.
 - Playwright visual QA: earlier frontend report records 11 screenshots and zero console/page errors.
 - Mobile overflow and reduced-motion checks: passed in the earlier frontend report.

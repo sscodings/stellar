@@ -5,7 +5,6 @@
 > **Network:** Stellar Testnet  
 > **Live demo:** https://bulwark-red.vercel.app  
 > **Code:** https://github.com/sscodings/stellar
-> 
 > **Demo Video Link:** https://youtu.be/6K97y8hPibI
 
 ------------------------------------------------------------------------
